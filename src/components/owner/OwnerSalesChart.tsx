@@ -58,25 +58,26 @@ export default function OwnerSalesChart({ data }: OwnerSalesChartProps) {
   const innerWidth = WIDTH - PADDING.left - PADDING.right
   const innerHeight = HEIGHT - PADDING.top - PADDING.bottom
 
+  const safeData = data.length > 0 ? data : [{ label: '-', omzet: 0 }]
   const getX = (index: number) =>
-    data.length <= 1 ? PADDING.left : PADDING.left + (innerWidth * index) / (data.length - 1)
+    safeData.length <= 1 ? PADDING.left + innerWidth / 2 : PADDING.left + (innerWidth * index) / (safeData.length - 1)
   const getY = (value: number) =>
     PADDING.top + innerHeight - (Math.min(value, Y_MAX) / Y_MAX) * innerHeight
 
-  const points = data.map((point, index) => ({ x: getX(index), y: getY(point.omzet) }))
+  const points = safeData.map((point, index) => ({ x: getX(index), y: getY(point.omzet) }))
   const linePath = buildSmoothPath(points)
   const baseline = PADDING.top + innerHeight
-  const areaPath = `${linePath} L ${getX(data.length - 1)} ${baseline} L ${getX(0)} ${baseline} Z`
-  const labels = getVisibleLabels(data)
-  const showMarkers = data.length <= 8
+  const areaPath = linePath ? `${linePath} L ${getX(safeData.length - 1)} ${baseline} L ${getX(0)} ${baseline} Z` : ''
+  const labels = getVisibleLabels(safeData)
+  const showMarkers = safeData.length <= 8
 
   let peakIndex = 0
-  data.forEach((point, index) => {
-    if (point.omzet > data[peakIndex].omzet) peakIndex = index
+  safeData.forEach((point, index) => {
+    if (point.omzet > safeData[peakIndex].omzet) peakIndex = index
   })
 
   const peakPoint = points[peakIndex]
-  const peakValue = data[peakIndex].omzet
+  const peakValue = safeData[peakIndex].omzet
   const bubbleWidth = 92
   const bubbleHeight = 28
   const bubbleX = Math.min(
@@ -84,6 +85,7 @@ export default function OwnerSalesChart({ data }: OwnerSalesChartProps) {
     WIDTH - PADDING.right - bubbleWidth,
   )
   const bubbleY = Math.max(peakPoint.y - bubbleHeight - 16, 4)
+  const hasData = data.length > 0
 
   return (
     <div>
@@ -127,22 +129,17 @@ export default function OwnerSalesChart({ data }: OwnerSalesChartProps) {
           )
         })}
 
-        <path d={areaPath} fill="url(#ownerTrendAreaFill)" />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="#0f766e"
-          strokeWidth="2.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {hasData && areaPath ? <path d={areaPath} fill="url(#ownerTrendAreaFill)" /> : null}
+        {hasData && linePath ? (
+          <path d={linePath} fill="none" stroke="#0f766e" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" />
+        ) : null}
 
-        {showMarkers &&
+        {hasData && showMarkers &&
           points.map((point, index) => {
             if (index === peakIndex) return null
             const isLast = index === points.length - 1
             return (
-              <g key={data[index].label}>
+              <g key={`${safeData[index].label}-${index}`}>
                 {isLast && (
                   <circle cx={point.x} cy={point.y} r="9" fill="#ccfbf1" opacity="0.8" />
                 )}
@@ -158,58 +155,29 @@ export default function OwnerSalesChart({ data }: OwnerSalesChartProps) {
             )
           })}
 
-        <circle cx={peakPoint.x} cy={peakPoint.y} r="11" fill="#ccfbf1" opacity="0.7" />
-        <circle
-          cx={peakPoint.x}
-          cy={peakPoint.y}
-          r="5"
-          fill="#ffffff"
-          stroke="#0f766e"
-          strokeWidth="3"
-        />
-
-        <g>
-          <rect
-            x={bubbleX}
-            y={bubbleY}
-            width={bubbleWidth}
-            height={bubbleHeight}
-            rx="8"
-            fill="#0f766e"
-          />
-          <path
-            d={`M ${peakPoint.x - 5} ${bubbleY + bubbleHeight} L ${peakPoint.x} ${
-              bubbleY + bubbleHeight + 6
-            } L ${peakPoint.x + 5} ${bubbleY + bubbleHeight} Z`}
-            fill="#0f766e"
-          />
-          <text
-            x={bubbleX + bubbleWidth / 2}
-            y={bubbleY + 18}
-            textAnchor="middle"
-            fontSize="11"
-            fontWeight="700"
-            fill="#ffffff"
-          >
-            {formatRupiah(peakValue)}
-          </text>
-        </g>
+        {hasData ? (
+          <>
+            <circle cx={peakPoint.x} cy={peakPoint.y} r="11" fill="#ccfbf1" opacity="0.7" />
+            <circle cx={peakPoint.x} cy={peakPoint.y} r="5" fill="#ffffff" stroke="#0f766e" strokeWidth="3" />
+            <g>
+              <rect x={bubbleX} y={bubbleY} width={bubbleWidth} height={bubbleHeight} rx="8" fill="#0f766e" />
+              <path d={`M ${peakPoint.x - 5} ${bubbleY + bubbleHeight} L ${peakPoint.x} ${bubbleY + bubbleHeight + 6} L ${peakPoint.x + 5} ${bubbleY + bubbleHeight} Z`} fill="#0f766e" />
+              <text x={bubbleX + bubbleWidth / 2} y={bubbleY + 18} textAnchor="middle" fontSize="11" fontWeight="700" fill="#ffffff">
+                {formatRupiah(peakValue)}
+              </text>
+            </g>
+          </>
+        ) : (
+          <text x={WIDTH / 2} y={HEIGHT / 2} textAnchor="middle" fontSize="12" fill="#94a3b8">Belum ada data penjualan</text>
+        )}
 
         {labels.map((label, index) => {
           const labelIndexes =
-            data.length <= 8
-              ? data.map((_, pointIndex) => pointIndex)
-              : [0, 6, 12, 18, 24, data.length - 1]
+            safeData.length <= 8
+              ? safeData.map((_, pointIndex) => pointIndex)
+              : [0, 6, 12, 18, 24, safeData.length - 1]
           return (
-            <text
-              key={`${label}-${index}`}
-              x={getX(labelIndexes[index])}
-              y={HEIGHT - 10}
-              textAnchor="middle"
-              fontSize="10.5"
-              fontWeight="500"
-              fill={label === 'Sab' ? '#0f766e' : '#94a3b8'}
-            >
+            <text key={`${label}-${index}`} x={getX(labelIndexes[index])} y={HEIGHT - 10} textAnchor="middle" fontSize="10.5" fontWeight="500" fill="#94a3b8">
               {label}
             </text>
           )

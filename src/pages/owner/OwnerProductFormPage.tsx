@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { getOwnerSession } from '../../lib/owner-auth'
 import { addOwnerProduct, productCategories, type OwnerProduct } from '../../lib/owner-product-data'
+import { ownerApi } from '../../lib/api/services'
 
 type FormErrors = {
   name?: string
@@ -219,29 +220,21 @@ export default function OwnerProductFormPage() {
     return Object.keys(nextErrors).length === 0
   }
 
-  function save(publish: boolean) {
+  async function save(publish: boolean) {
     if (!validate(publish)) return
-
-    const product: OwnerProduct = {
-      id: `prd-${Date.now()}`,
-      name: name.trim(),
-      sku: `${getInitials(name)}-${String(Date.now()).slice(-6)}`,
-      category: category || productCategories[0],
-      price: priceNumber,
-      detail: `per ${stockUnit}`,
-      stock: stockNumber,
-      stockUnit,
-      minStock: minStockNumber,
-      sold: 0,
-      soldUnit: stockUnit,
-      soldPeriod: 'belum ada',
-      etalase: publish && active ? 'aktif' : 'nonaktif',
-      description: description.trim() || undefined,
-      favorite: featured || undefined,
+    try {
+      const payload = {
+        name: name.trim(), category: category || productCategories[0], price: priceNumber, stock: stockNumber,
+        stockUnit, minStock: minStockNumber, detail: `per ${stockUnit}`, description: description.trim() || undefined,
+        etalase: publish && active ? 'aktif' : 'nonaktif', favorite: featured,
+      }
+      const res: any = await ownerApi.createProduct(payload)
+      const saved = res?.data ?? res
+      addOwnerProduct({ ...payload, id: String(saved?.id ?? `prd-${Date.now()}`), sku: String(saved?.sku ?? '-'), sold: 0, soldUnit: stockUnit, soldPeriod: 'total', category: saved?.category?.name ?? saved?.category ?? payload.category } as OwnerProduct)
+      navigate('/owner/produk')
+    } catch (err: any) {
+      setErrors((current) => ({ ...current, name: err?.response?.data?.message || 'Gagal menyimpan produk.' }))
     }
-
-    addOwnerProduct(product)
-    navigate('/owner/produk')
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {

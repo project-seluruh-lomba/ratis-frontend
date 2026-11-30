@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   Link,
   Navigate,
@@ -29,9 +29,11 @@ import {
 import {
   clearOwnerSession,
   getOwnerSession,
+  refreshOwnerSession,
   type OwnerSession,
 } from '../../lib/owner-auth'
 import { ownerNotifications, ownerStatusMeta } from '../../lib/owner-dashboard-data'
+import { ownerApi } from '../../lib/api/services'
 
 const navigation = [
   { label: 'Dashboard', to: '/owner/dashboard', icon: LayoutDashboard, end: true },
@@ -259,11 +261,23 @@ function MobileBottomNav({ onMenuClick }: { onMenuClick: () => void }) {
 export default function OwnerLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const session = getOwnerSession()
+  const [session, setSession] = useState(getOwnerSession)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [bellOpen, setBellOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [notifications, setNotifications] = useState(ownerNotifications)
+
+  useEffect(() => {
+    let mounted = true
+    refreshOwnerSession().then((fresh) => { if (mounted && fresh) setSession(fresh) }).catch(() => undefined)
+    ownerApi.dashboard('7d').then((res: any) => {
+      const data = res?.data ?? res
+      const list = Array.isArray(data?.notifications) ? data.notifications : []
+      if (mounted) setNotifications(list)
+    }).catch(() => undefined)
+    return () => { mounted = false }
+  }, [location.pathname])
 
   if (!session) {
     return <Navigate to="/" replace />
@@ -383,7 +397,7 @@ export default function OwnerLayout() {
                         </span>
                       </div>
                       <ul className="mt-1 space-y-0.5">
-                        {ownerNotifications.slice(0, 3).map((item) => (
+                        {notifications.slice(0, 3).map((item) => (
                           <li key={item.id}>
                             <Link
                               to={item.to}

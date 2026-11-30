@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import {
   ArrowRight,
-  ArrowUpRight,
   Ban,
   Cake,
   CalendarDays,
@@ -22,16 +21,16 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import OwnerSalesChart from '../../components/owner/OwnerSalesChart'
-import { getOwnerSession, type OwnerStoreStatus } from '../../lib/owner-auth'
+import { getOwnerSession, refreshOwnerSession, type OwnerStoreStatus } from '../../lib/owner-auth'
+import { ownerApi } from '../../lib/api/services'
 import {
-  ownerLowStockItems,
-  ownerOrdersNeedingAction,
-  ownerSalesTrend30,
-  ownerSalesTrend7,
-  ownerTopProducts,
+  fetchOwnerDashboard,
+  type OwnerLowStockItem,
   type OwnerOrder,
   type OwnerOrderStatus,
   type OwnerProductVisual,
+  type OwnerTopProduct,
+  type OwnerTrendPoint,
 } from '../../lib/owner-dashboard-data'
 
 type RangeKey = '7d' | '30d' | 'bulan'
@@ -47,21 +46,10 @@ const rangeOptions: { key: RangeKey; label: string }[] = [
   { key: 'bulan', label: 'Bulan Ini' },
 ]
 
-const rangeSummary: Record<
-  RangeKey,
-  { average: string; totalLabel: string; total: string }
-> = {
-  '7d': { average: 'Rp 425.000', totalLabel: 'Total 7 Hari', total: 'Rp 2.975.000' },
-  '30d': {
-    average: 'Rp 391.000',
-    totalLabel: 'Total 30 Hari',
-    total: 'Rp 11.730.000',
-  },
-  bulan: {
-    average: 'Rp 291.700',
-    totalLabel: 'Total Bulan Ini',
-    total: 'Rp 8.750.000',
-  },
+const rangeSummaryLabel: Record<RangeKey, string> = {
+  '7d': 'Total 7 Hari',
+  '30d': 'Total 30 Hari',
+  bulan: 'Total Bulan Ini',
 }
 
 const productVisuals: Record<
@@ -90,16 +78,8 @@ const orderStatusMeta: Record<
   Extract<OwnerOrderStatus, 'pending' | 'diproses'>,
   { label: string; className: string; dotClassName: string }
 > = {
-  pending: {
-    label: 'Menunggu Konfirmasi',
-    className: 'bg-[#fef3c7] text-[#b45309]',
-    dotClassName: 'bg-[#f59e0b]',
-  },
-  diproses: {
-    label: 'Sedang Diproses',
-    className: 'bg-[#dbeafe] text-[#1d4ed8]',
-    dotClassName: 'bg-[#2563eb]',
-  },
+  pending: { label: 'Menunggu Konfirmasi', className: 'bg-[#fef3c7] text-[#b45309]', dotClassName: 'bg-[#f59e0b]' },
+  diproses: { label: 'Sedang Diproses', className: 'bg-[#dbeafe] text-[#1d4ed8]', dotClassName: 'bg-[#2563eb]' },
 }
 
 const statusBannerConfig: Record<
@@ -201,13 +181,27 @@ function KpiCard({
   )
 }
 
+function formatRupiah(value: number) {
+  return `Rp ${formatNumber(Math.max(0, Math.round(value)))}`
+}
+
+function formatShortTime(date: Date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 export default function OwnerDashboardPage() {
-  const [session] = useState(getOwnerSession)
+  const [session, setSession] = useState(getOwnerSession)
   const [today] = useState(() => new Date())
   const [range, setRange] = useState<RangeKey>('7d')
-  const [orders, setOrders] = useState<OwnerOrder[]>(ownerOrdersNeedingAction)
+  const [orders, setOrders] = useState<OwnerOrder[]>([])
+  const [trend7, setTrend7] = useState<OwnerTrendPoint[]>([])
+  const [trend30, setTrend30] = useState<OwnerTrendPoint[]>([])
+  const [topProducts, setTopProducts] = useState<OwnerTopProduct[]>([])
+  const [lowStockItems, setLowStockItems] = useState<OwnerLowStockItem[]>([])
+  const [summary, setSummary] = useState({ omzet: 0, completedOrders: 0, activeOrders: 0, lowStockCount: 0 })
+  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [lastUpdated, setLastUpdated] = useState('2 menit lalu')
+  const [lastUpdated, setLastUpdated] = useState('-')
   const [toast, setToast] = useState<Toast | null>(null)
 
   useEffect(() => {
@@ -216,6 +210,49 @@ export default function OwnerDashboardPage() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  const loadDashboard = useCallback(async (activeRange: RangeKey, silent = false) => {
+    if (silent) setRefreshing(true)
+    else setLoading(true)
+    try {
+      const data: any = await fetchOwnerDashboard(activeRange === 'bulan' ? '30d' : activeRange)
+      const s = data?.summary ?? {}
+      setSummary({
+        omzet: Number(s.omzet ?? 0),
+        completedOrders: Number(s.completedOrders ?? 0),
+        activeOrders: Number(s.activeOrders ?? 0),
+        lowStockCount: Number(s.lowStockCount ?? 0),
+      })
+      const trend = Array.isArray(data?.trend) ? data.trend : []
+      const mappedTrend = trend.map((t: any) => ({ label: String(t.label ?? ''), omzet: Number(t.omzet ?? 0) }))
+      if (activeRange === '30d' || activeRange === 'bulan') setTrend30(mappedTrend)
+      else setTrend7(mappedTrend)
+      setOrders(Array.isArray(data?.ordersNeedingAction) ? data.ordersNeedingAction.map((o: any) => ({
+        id: String(o.id),
+        code: String(o.code ?? ''),
+        time: o.createdAt ? new Date(o.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB' : '-',
+        customer: String(o.customerName ?? o.customer ?? '-'),
+        items: Array.isArray(o.items) ? o.items.map((i: any) => `${i.qty ?? i.quantity ?? 1}x ${i.name ?? i.productName ?? 'Item'}`) : [],
+        fulfillment: String(o.fulfillment ?? 'Ambil'),
+        total: Number(o.total ?? 0),
+        status: (o.status === 'diproses' ? 'diproses' : 'pending') as OwnerOrderStatus,
+      })) : [])
+      setTopProducts(Array.isArray(data?.topProducts) ? data.topProducts : [])
+      setLowStockItems(Array.isArray(data?.lowStockItems) ? data.lowStockItems : [])
+      setLastUpdated(`Baru saja (${formatShortTime(new Date())})`)
+      const fresh = await refreshOwnerSession().catch(() => null)
+      if (fresh) setSession(fresh)
+    } catch (err: any) {
+      setToast({ message: err?.response?.data?.message || err?.message || 'Gagal memuat dashboard.', tone: 'danger' })
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadDashboard(range)
+  }, [range, loadDashboard])
+
   if (!session) {
     return <Navigate to="/" replace />
   }
@@ -223,14 +260,11 @@ export default function OwnerDashboardPage() {
   const greetingName = session.name.startsWith('Pemilik ')
     ? session.name.slice('Pemilik '.length)
     : session.name.split(' ')[0]
-  const activeOrders = orders.length
-  const chartData =
-    range === '7d'
-      ? ownerSalesTrend7
-      : range === '30d'
-        ? ownerSalesTrend30
-        : ownerSalesTrend30.slice(0, today.getDate())
-  const summary = rangeSummary[range]
+  const activeOrders = orders.length || summary.activeOrders
+  const chartData = range === '7d' ? trend7 : range === '30d' ? trend30 : trend30.slice(-Math.max(today.getDate(), 1))
+  const total = chartData.reduce((sum, point) => sum + point.omzet, 0)
+  const average = chartData.length ? Math.round(total / chartData.length) : 0
+  const rangeSummaryInfo = { average: formatRupiah(average), totalLabel: rangeSummaryLabel[range], total: formatRupiah(total) }
   const banner = session.storeStatus === 'aktif' ? null : statusBannerConfig[session.storeStatus]
 
   function showToast(message: string, tone: Toast['tone'] = 'success') {
@@ -239,31 +273,39 @@ export default function OwnerDashboardPage() {
 
   function handleRefresh() {
     if (refreshing) return
-    setRefreshing(true)
-    window.setTimeout(() => {
-      setRefreshing(false)
-      setLastUpdated('Baru saja')
-      showToast('Data dashboard berhasil diperbarui.', 'info')
-    }, 800)
+    loadDashboard(range, true)
   }
 
-  function handleProcess(order: OwnerOrder) {
-    setOrders((current) =>
-      current.map((item) =>
-        item.id === order.id ? { ...item, status: 'diproses' } : item,
-      ),
-    )
-    showToast(`Pesanan ${order.code} diproses.`)
+  async function handleProcess(order: OwnerOrder) {
+    try {
+      await ownerApi.updateOrderStatus(order.id, { status: 'diproses' })
+      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, status: 'diproses' } : item))
+      showToast(`Pesanan ${order.code} diproses.`)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal memproses pesanan.', 'danger')
+    }
   }
 
-  function handleComplete(order: OwnerOrder) {
-    setOrders((current) => current.filter((item) => item.id !== order.id))
-    showToast(`Pesanan ${order.code} selesai. Pemasukan tercatat otomatis.`)
+  async function handleComplete(order: OwnerOrder) {
+    try {
+      await ownerApi.updateOrderStatus(order.id, { status: 'selesai' })
+      setOrders((current) => current.filter((item) => item.id !== order.id))
+      showToast(`Pesanan ${order.code} selesai. Pemasukan tercatat otomatis.`)
+      loadDashboard(range, true)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyelesaikan pesanan.', 'danger')
+    }
   }
 
-  function handleCancel(order: OwnerOrder) {
-    setOrders((current) => current.filter((item) => item.id !== order.id))
-    showToast(`Pesanan ${order.code} dibatalkan. Stok sudah dikembalikan.`, 'danger')
+  async function handleCancel(order: OwnerOrder) {
+    try {
+      await ownerApi.updateOrderStatus(order.id, { status: 'dibatalkan', reason: 'Dibatalkan dari dashboard' })
+      setOrders((current) => current.filter((item) => item.id !== order.id))
+      showToast(`Pesanan ${order.code} dibatalkan. Stok sudah dikembalikan.`, 'danger')
+      loadDashboard(range, true)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal membatalkan pesanan.', 'danger')
+    }
   }
 
   return (
@@ -338,67 +380,55 @@ export default function OwnerDashboardPage() {
       </div>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          to="/owner/laporan"
-          label="Omzet Hari Ini"
-          value="Rp 450.000"
-          icon={Wallet}
-          iconClassName="bg-[#e3f5ef] text-primary"
-          accentClassName="bg-[#e3f5ef]/70"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[10px] font-bold text-[#15803d]">
-              <ArrowUpRight className="size-3" />
-              15%
+          <KpiCard
+            to="/owner/laporan"
+            label="Omzet Hari Ini"
+            value={loading ? '...' : formatRupiah(summary.omzet)}
+            icon={Wallet}
+            iconClassName="bg-[#e3f5ef] text-primary"
+            accentClassName="bg-[#e3f5ef]/70"
+          >
+            <span className="text-[10.5px] text-slate-500">{summary.completedOrders} pesanan selesai periode ini</span>
+          </KpiCard>
+
+          <KpiCard
+            to="/owner/laporan"
+            label="Omzet Bulan Ini"
+            value={loading ? '...' : formatRupiah(summary.omzet)}
+            icon={CalendarDays}
+            iconClassName="bg-[#e3f5ef] text-primary"
+            accentClassName="bg-[#e3f5ef]/70"
+          >
+            <span className="text-[10.5px] text-slate-500">Berdasarkan data pesanan selesai</span>
+          </KpiCard>
+
+          <KpiCard
+            to="/owner/pesanan"
+            label="Perlu Diproses"
+            value={`${activeOrders} Pesanan`}
+            icon={ShoppingBag}
+            iconClassName="bg-[#e6efff] text-[#2563eb]"
+            accentClassName="bg-[#dbeafe]/70"
+          >
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#dbeafe] px-2 py-1 text-[10.5px] font-semibold text-[#1d4ed8]">
+              <span className="size-1.5 rounded-full bg-[#2563eb]" />
+              Perlu Segera Ditindak
             </span>
-            <span className="text-[10.5px] text-slate-500">dari kemarin (6 transaksi)</span>
-          </div>
-        </KpiCard>
+          </KpiCard>
 
-        <KpiCard
-          to="/owner/laporan"
-          label="Omzet Bulan Ini"
-          value="Rp 8.750.000"
-          icon={CalendarDays}
-          iconClassName="bg-[#e3f5ef] text-primary"
-          accentClassName="bg-[#e3f5ef]/70"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[10px] font-bold text-[#15803d]">
-              <ArrowUpRight className="size-3" />
-              24%
-            </span>
-            <span className="text-[10.5px] text-slate-500">target 70% tercapai</span>
-          </div>
-        </KpiCard>
-
-        <KpiCard
-          to="/owner/pesanan"
-          label="Perlu Diproses"
-          value={`${activeOrders} Pesanan`}
-          icon={ShoppingBag}
-          iconClassName="bg-[#e6efff] text-[#2563eb]"
-          accentClassName="bg-[#dbeafe]/70"
-        >
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#dbeafe] px-2 py-1 text-[10.5px] font-semibold text-[#1d4ed8]">
-            <span className="size-1.5 rounded-full bg-[#2563eb]" />
-            Perlu Segera Ditindak
-          </span>
-        </KpiCard>
-
-        <KpiCard
-          to="/owner/produk"
-          label="Stok Menipis"
-          value={`${ownerLowStockItems.length} Produk`}
-          icon={TriangleAlert}
-          iconClassName="bg-[#fee7e7] text-[#dc2626]"
-          accentClassName="bg-[#fee2e2]/70"
-        >
-          <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#dc2626]">
-            <span className="size-1.5 rounded-full bg-[#dc2626]" />
-            Segera restock sebelum habis
-          </p>
-        </KpiCard>
+          <KpiCard
+            to="/owner/produk"
+            label="Stok Menipis"
+            value={`${summary.lowStockCount || lowStockItems.length} Produk`}
+            icon={TriangleAlert}
+            iconClassName="bg-[#fee7e7] text-[#dc2626]"
+            accentClassName="bg-[#fee2e2]/70"
+          >
+            <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#dc2626]">
+              <span className="size-1.5 rounded-full bg-[#dc2626]" />
+              Segera restock sebelum habis
+            </p>
+          </KpiCard>
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.95fr)_minmax(0,1fr)]">
@@ -435,11 +465,11 @@ export default function OwnerDashboardPage() {
           <div className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-line pt-4">
             <div>
               <p className="text-[10.5px] text-slate-500">Rata-rata Harian</p>
-              <p className="mt-0.5 text-sm font-bold text-ink">{summary.average}</p>
+              <p className="mt-0.5 text-sm font-bold text-ink">{rangeSummaryInfo.average}</p>
             </div>
             <div>
-              <p className="text-[10.5px] text-slate-500">{summary.totalLabel}</p>
-              <p className="mt-0.5 text-sm font-bold text-ink">{summary.total}</p>
+              <p className="text-[10.5px] text-slate-500">{rangeSummaryInfo.totalLabel}</p>
+              <p className="mt-0.5 text-sm font-bold text-ink">{rangeSummaryInfo.total}</p>
             </div>
             <p className="flex items-center gap-1.5 text-[10.5px] text-slate-500 sm:ml-auto">
               <RotateCw className="size-3.5 text-slate-400" />
@@ -448,24 +478,24 @@ export default function OwnerDashboardPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-[17px] font-bold text-ink">Produk Terlaris</h2>
-              <p className="mt-0.5 text-[11.5px] text-slate-500">Mingguan</p>
+          <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[17px] font-bold text-ink">Produk Terlaris</h2>
+                <p className="mt-0.5 text-[11.5px] text-slate-500">Periode terpilih</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                aria-label="Muat ulang produk terlaris"
+                className="flex size-8 items-center justify-center rounded-lg bg-slate-50 text-slate-500 transition hover:bg-slate-100 hover:text-ink"
+              >
+                <RotateCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => showToast('Produk terlaris berhasil diperbarui.', 'info')}
-              aria-label="Muat ulang produk terlaris"
-              className="flex size-8 items-center justify-center rounded-lg bg-slate-50 text-slate-500 transition hover:bg-slate-100 hover:text-ink"
-            >
-              <RotateCw className="size-4" />
-            </button>
-          </div>
 
-          <ul className="mt-3 divide-y divide-line">
-            {ownerTopProducts.map((product) => {
+            <ul className="mt-3 divide-y divide-line">
+              {topProducts.map((product) => {
               const visual = productVisuals[product.visual]
               const Icon = visual.icon
               return (
@@ -603,9 +633,9 @@ export default function OwnerDashboardPage() {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h2 className="text-[17px] font-bold text-ink">Peringatan Stok Menipis</h2>
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[#fee2e2] px-2 py-1 text-[10px] font-semibold text-[#b91c1c]">
-                {ownerLowStockItems.length} Perlu Restock
-              </span>
+                <span className="rounded-full bg-[#fee2e2] px-2 py-1 text-[10px] font-semibold text-[#b91c1c]">
+                  {lowStockItems.length} Perlu Restock
+                </span>
               <Link
                 to="/owner/produk"
                 className="text-[11px] font-semibold text-slate-500 transition hover:text-primary"
@@ -615,8 +645,8 @@ export default function OwnerDashboardPage() {
             </div>
           </div>
 
-          <div className="mt-3 space-y-3">
-            {ownerLowStockItems.map((item) => {
+            <div className="mt-3 space-y-3">
+              {lowStockItems.map((item) => {
               const percent = Math.min(
                 100,
                 Math.max(6, Math.round((item.remaining / item.minimum) * 100)),

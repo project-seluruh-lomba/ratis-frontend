@@ -44,7 +44,9 @@ import {
 } from 'lucide-react'
 import OwnerCashflowChart from '../../components/owner/OwnerCashflowChart'
 import { getOwnerSession } from '../../lib/owner-auth'
+import { ownerApi } from '../../lib/api/services'
 import {
+  fetchOwnerFinance,
   financeAllocationGroups,
   financeCashflowTrend,
   financeCategories,
@@ -189,15 +191,7 @@ function formatFileSize(size: number) {
   return `${(size / 1024).toFixed(1).replace('.', ',')} KB`
 }
 
-function getCurrentWibTime() {
-  const time = new Intl.DateTimeFormat('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Jakarta',
-  }).format(new Date())
-  return `${time} WIB`
-}
+// time handled by backend / display helper
 
 function getMonthLabel(date: Date) {
   return new Intl.DateTimeFormat('id-ID', {
@@ -278,6 +272,16 @@ export default function OwnerFinancePage() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  useEffect(() => {
+    fetchOwnerFinance()
+      .then(({ transactions: tx, summary }) => {
+        setTransactions(tx)
+        if (summary?.allocation) setAllocation({ ...financeInitialAllocation, ...summary.allocation })
+        if (typeof summary?.manualCount === 'number') setManualCount(summary.manualCount)
+      })
+      .catch(() => undefined)
+  }, [])
+
   const todayIso = toLocalIsoDate(today)
   const monthLabel = getMonthLabel(today)
   const yearLabel = today.getFullYear()
@@ -321,33 +325,35 @@ export default function OwnerFinancePage() {
   const liquidityTotal = liquidityBank + liquidityKas
 
   const cashflowPoints = useMemo(() => {
-    const incomeUnits = financeCashflowTrend.income.reduce(
-      (total, value) => total + value,
-      0,
-    )
-    const expenseUnits = financeCashflowTrend.expense.reduce(
-      (total, value) => total + value,
-      0,
-    )
-    const incomeScale = financePeriodBase.bulan.income / (incomeUnits * 1000)
-    const expenseScale = financePeriodBase.bulan.expense / (expenseUnits * 1000)
-    const formatter = new Intl.DateTimeFormat('id-ID', {
-      day: '2-digit',
-      month: 'short',
-    })
-
-    return financeCashflowTrend.income.map((value, index) => {
+    const formatter = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short' })
+    if (financeCashflowTrend.income.length > 0) {
+      const incomeUnits = financeCashflowTrend.income.reduce((total, value) => total + value, 0)
+      const expenseUnits = financeCashflowTrend.expense.reduce((total, value) => total + value, 0)
+      const incomeScale = incomeUnits ? financePeriodBase.bulan.income / (incomeUnits * 1000) : 0
+      const expenseScale = expenseUnits ? financePeriodBase.bulan.expense / (expenseUnits * 1000) : 0
+      return financeCashflowTrend.income.map((value, index) => {
+        const pointDate = new Date(today)
+        pointDate.setDate(pointDate.getDate() - (financeCashflowTrend.income.length - 1 - index))
+        return {
+          label: formatter.format(pointDate),
+          income: Math.round(value * 1000 * incomeScale),
+          expense: Math.round((financeCashflowTrend.expense[index] ?? 0) * 1000 * expenseScale),
+        }
+      })
+    }
+    const days = period === '7d' ? 7 : 30
+    return Array.from({ length: days }, (_, index) => {
       const pointDate = new Date(today)
-      pointDate.setDate(
-        pointDate.getDate() - (financeCashflowTrend.income.length - 1 - index),
-      )
+      pointDate.setDate(pointDate.getDate() - (days - 1 - index))
+      const key = toLocalIsoDate(pointDate)
+      const dayTx = transactions.filter((t) => t.date === key)
       return {
         label: formatter.format(pointDate),
-        income: Math.round(value * 1000 * incomeScale),
-        expense: Math.round(financeCashflowTrend.expense[index] * 1000 * expenseScale),
+        income: dayTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+        expense: dayTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
       }
     })
-  }, [today])
+  }, [today, period, transactions])
 
   const periodRange = useMemo(() => {
     const end = todayIso
@@ -582,80 +588,27 @@ export default function OwnerFinancePage() {
     }
 
     setSaving(true)
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-
-    const selectedCategory = categoryId as FinanceCategoryId
-    const categoryMeta = financeCategoryMeta[selectedCategory]
-    const selectedMethod =
-      financePaymentMethods.find((method) => method.id === paymentMethodId) ??
-      financePaymentMethods[0]
-    const previousTransaction = editingId
-      ? transactions.find((transaction) => transaction.id === editingId)
-      : null
-    const nextTransaction: FinanceTransaction = {
-      id: editingId ?? `fin-exp-${Date.now()}`,
-      reference:
-        previousTransaction?.reference ??
-        `EXP-${date.replaceAll('-', '')}-${String(Date.now()).slice(-3)}`,
-      type: 'expense',
-      title: description.trim(),
-      vendor: vendor.trim() || undefined,
-      invoiceNumber: invoiceNumber.trim() || undefined,
-      amount: Number(amount),
-      categoryId: selectedCategory,
-      source: 'manual',
-      date,
-      time: previousTransaction?.time ?? getCurrentWibTime(),
-      paymentMethodId,
-      paymentMethod: selectedMethod.label,
-    }
-
-    setAllocation((current) => {
-      const next = { ...current }
-      if (previousTransaction?.categoryId) {
-        const previousGroup = financeCategoryMeta[previousTransaction.categoryId].group
-        next[previousGroup] = Math.max(
-          0,
-          next[previousGroup] - previousTransaction.amount,
-        )
+    try {
+      const payload = {
+        date, categoryId, amount: Number(amount), title: description.trim(),
+        vendor: vendor.trim() || undefined, invoiceNumber: invoiceNumber.trim() || undefined,
+        paymentMethod: paymentMethodId,
       }
-      next[categoryMeta.group] += nextTransaction.amount
-      return next
-    })
-
-    setTransactions((current) => {
-      const next = editingId
-        ? current.map((transaction) =>
-            transaction.id === editingId ? nextTransaction : transaction,
-          )
-        : [nextTransaction, ...current]
-      return next.sort(
-        (first, second) =>
-          second.date.localeCompare(first.date) ||
-          second.time.localeCompare(first.time),
-      )
-    })
-
-    if (editingId) {
-      showToast('Catatan pengeluaran berhasil diperbarui.')
-    } else {
-      setManualCount((current) => current + 1)
-      showToast(
-        keepOpen
-          ? `Pengeluaran ${formatRupiah(
-              nextTransaction.amount,
-            )} tercatat. Lanjut catat berikutnya.`
-          : `Pengeluaran ${formatRupiah(nextTransaction.amount)} berhasil dicatat.`,
-      )
-    }
-
-    setPage(1)
-    resetForm()
-    if (keepOpen) {
-      setFormOpen(true)
-      window.setTimeout(() => amountRef.current?.focus(), 250)
-    } else {
-      setFormOpen(false)
+      if (editingId) await ownerApi.updateFinance(editingId, payload)
+      else await ownerApi.createFinance(payload)
+      const { transactions: tx, summary } = await fetchOwnerFinance()
+      setTransactions(tx)
+      if (summary?.allocation) setAllocation({ ...financeInitialAllocation, ...summary.allocation })
+      if (typeof summary?.manualCount === 'number') setManualCount(summary.manualCount)
+      showToast(editingId ? 'Catatan pengeluaran berhasil diperbarui.' : keepOpen ? `Pengeluaran ${formatRupiah(Number(amount))} tercatat. Lanjut catat berikutnya.` : `Pengeluaran ${formatRupiah(Number(amount))} berhasil dicatat.`)
+      setPage(1)
+      resetForm()
+      if (keepOpen) { setFormOpen(true); window.setTimeout(() => amountRef.current?.focus(), 250) }
+      else setFormOpen(false)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyimpan pengeluaran.', 'danger')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -682,33 +635,21 @@ export default function OwnerFinancePage() {
     window.setTimeout(() => amountRef.current?.focus(), 280)
   }
 
-  function handleDeleteConfirm() {
+  async function handleDeleteConfirm() {
     if (!deleteTarget) return
-
-    setTransactions((current) =>
-      current.filter((transaction) => transaction.id !== deleteTarget.id),
-    )
-
-    if (deleteTarget.categoryId) {
-      const group = financeCategoryMeta[deleteTarget.categoryId].group
-      setAllocation((current) => ({
-        ...current,
-        [group]: Math.max(0, current[group] - deleteTarget.amount),
-      }))
+    try {
+      await ownerApi.deleteFinance(deleteTarget.id)
+      const { transactions: tx, summary } = await fetchOwnerFinance()
+      setTransactions(tx)
+      if (summary?.allocation) setAllocation({ ...financeInitialAllocation, ...summary.allocation })
+      if (typeof summary?.manualCount === 'number') setManualCount(summary.manualCount)
+      if (editingId === deleteTarget.id) { resetForm(); setFormOpen(false) }
+      setDeleteTarget(null)
+      setPage(1)
+      showToast('Catatan pengeluaran dihapus. Ringkasan laba diperbarui.')
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menghapus pengeluaran.', 'danger')
     }
-
-    if (deleteTarget.source === 'manual') {
-      setManualCount((current) => Math.max(0, current - 1))
-    }
-
-    if (editingId === deleteTarget.id) {
-      resetForm()
-      setFormOpen(false)
-    }
-
-    setDeleteTarget(null)
-    setPage(1)
-    showToast('Catatan pengeluaran dihapus. Ringkasan laba diperbarui.')
   }
 
   function handleExport() {

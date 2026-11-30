@@ -66,38 +66,34 @@ export default function OwnerCashflowChart({
   const innerWidth = WIDTH - PADDING.left - PADDING.right
   const innerHeight = HEIGHT - PADDING.top - PADDING.bottom
 
+  const safeData = data.length > 0 ? data : [{ label: '-', income: 0, expense: 0 }]
   const maxValue = Math.max(
-    ...data.flatMap((point) => [point.income, point.expense]),
+    ...safeData.flatMap((point) => [point.income, point.expense]),
     400_000,
   )
   const step = maxValue > 2_000_000 ? 1_000_000 : 500_000
-  const yMax = Math.ceil(maxValue / step) * step
+  const yMax = Math.max(step, Math.ceil(maxValue / step) * step)
 
   const getX = (index: number) =>
-    data.length <= 1 ? PADDING.left : PADDING.left + (innerWidth * index) / (data.length - 1)
+    safeData.length <= 1 ? PADDING.left + innerWidth / 2 : PADDING.left + (innerWidth * index) / (safeData.length - 1)
   const getY = (value: number) =>
     PADDING.top + innerHeight - (Math.min(value, yMax) / yMax) * innerHeight
 
-  const incomePoints = data.map((point, index) => ({
-    x: getX(index),
-    y: getY(point.income),
-  }))
-  const expensePoints = data.map((point, index) => ({
-    x: getX(index),
-    y: getY(point.expense),
-  }))
+  const incomePoints = safeData.map((point, index) => ({ x: getX(index), y: getY(point.income) }))
+  const expensePoints = safeData.map((point, index) => ({ x: getX(index), y: getY(point.expense) }))
 
   const incomePath = buildSmoothPath(incomePoints)
   const expensePath = buildSmoothPath(expensePoints)
   const baseline = PADDING.top + innerHeight
-  const areaPath = `${incomePath} L ${getX(data.length - 1)} ${baseline} L ${getX(0)} ${baseline} Z`
+  const areaPath = incomePath ? `${incomePath} L ${getX(safeData.length - 1)} ${baseline} L ${getX(0)} ${baseline} Z` : ''
+  const hasData = data.length > 0
 
   let peakIndex = 0
-  data.forEach((point, index) => {
-    if (point.income > data[peakIndex].income) peakIndex = index
+  safeData.forEach((point, index) => {
+    if (point.income > safeData[peakIndex].income) peakIndex = index
   })
   const peakPoint = incomePoints[peakIndex]
-  const peakLabel = data[peakIndex].label
+  const peakLabel = safeData[peakIndex].label
 
   const bubbleWidth = 204
   const bubbleHeight = peakNote ? 64 : 48
@@ -106,7 +102,7 @@ export default function OwnerCashflowChart({
     WIDTH - PADDING.right - bubbleWidth,
   )
   const bubbleY = Math.max(peakPoint.y - bubbleHeight - 18, 2)
-  const labelIndexes = getLabelIndexes(data.length)
+  const labelIndexes = getLabelIndexes(safeData.length)
   const yTicks = [yMax, yMax * (2 / 3), yMax * (1 / 3), 0]
 
   return (
@@ -165,87 +161,29 @@ export default function OwnerCashflowChart({
         )
       })}
 
-      <path d={areaPath} fill="url(#ownerCashflowAreaFill)" />
-      <path
-        d={expensePath}
-        fill="none"
-        stroke="#dc2626"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={incomePath}
-        fill="none"
-        stroke="#0f766e"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {hasData && areaPath ? <path d={areaPath} fill="url(#ownerCashflowAreaFill)" /> : null}
+      {hasData && expensePath ? <path d={expensePath} fill="none" stroke="#dc2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {hasData && incomePath ? <path d={incomePath} fill="none" stroke="#0f766e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /> : null}
 
-      <circle cx={peakPoint.x} cy={peakPoint.y} r="10" fill="#ccfbf1" opacity="0.8" />
-      <circle
-        cx={peakPoint.x}
-        cy={peakPoint.y}
-        r="4.5"
-        fill="#ffffff"
-        stroke="#0f766e"
-        strokeWidth="2.5"
-      />
-
-      <g>
-        <rect
-          x={bubbleX}
-          y={bubbleY}
-          width={bubbleWidth}
-          height={bubbleHeight}
-          rx="8"
-          fill="#ffffff"
-          filter="url(#ownerCashflowTooltipShadow)"
-        />
-        <circle cx={bubbleX + 14} cy={bubbleY + 16} r="3" fill="#0f766e" />
-        <text
-          x={bubbleX + 22}
-          y={bubbleY + 19}
-          fontSize="9.5"
-          fontWeight="600"
-          fill="#0f766e"
-        >
-          {peakLabel} (Puncak Pesanan):
-        </text>
-        <text
-          x={bubbleX + 12}
-          y={bubbleY + 39}
-          fontSize="11"
-          fontWeight="700"
-          fill="#0f172a"
-        >
-          Inflow {formatRupiah(data[peakIndex].income)}
-        </text>
-        {peakNote ? (
-          <text
-            x={bubbleX + 12}
-            y={bubbleY + 56}
-            fontSize="9.5"
-            fontWeight="400"
-            fill="#64748b"
-          >
-            {peakNote}
-          </text>
-        ) : null}
-      </g>
+      {hasData ? (
+        <>
+          <circle cx={peakPoint.x} cy={peakPoint.y} r="10" fill="#ccfbf1" opacity="0.8" />
+          <circle cx={peakPoint.x} cy={peakPoint.y} r="4.5" fill="#ffffff" stroke="#0f766e" strokeWidth="2.5" />
+          <g>
+            <rect x={bubbleX} y={bubbleY} width={bubbleWidth} height={bubbleHeight} rx="8" fill="#ffffff" filter="url(#ownerCashflowTooltipShadow)" />
+            <circle cx={bubbleX + 14} cy={bubbleY + 16} r="3" fill="#0f766e" />
+            <text x={bubbleX + 22} y={bubbleY + 19} fontSize="9.5" fontWeight="600" fill="#0f766e">{peakLabel} (Puncak Pesanan):</text>
+            <text x={bubbleX + 12} y={bubbleY + 39} fontSize="11" fontWeight="700" fill="#0f172a">Inflow {formatRupiah(safeData[peakIndex].income)}</text>
+            {peakNote ? <text x={bubbleX + 12} y={bubbleY + 56} fontSize="9.5" fontWeight="400" fill="#64748b">{peakNote}</text> : null}
+          </g>
+        </>
+      ) : (
+        <text x={WIDTH / 2} y={HEIGHT / 2} textAnchor="middle" fontSize="12" fill="#94a3b8">Belum ada data arus kas</text>
+      )}
 
       {labelIndexes.map((index) => (
-        <text
-          key={`${data[index].label}-${index}`}
-          x={getX(index)}
-          y={HEIGHT - 10}
-          textAnchor="middle"
-          fontSize="10"
-          fontWeight="500"
-          fill="#94a3b8"
-        >
-          {data[index].label}
+        <text key={`${safeData[index].label}-${index}`} x={getX(index)} y={HEIGHT - 10} textAnchor="middle" fontSize="10" fontWeight="500" fill="#94a3b8">
+          {safeData[index].label}
         </text>
       ))}
     </svg>

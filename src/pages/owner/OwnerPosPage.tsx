@@ -30,18 +30,14 @@ import {
   X,
 } from 'lucide-react'
 import { getOwnerSession } from '../../lib/owner-auth'
+import { type OwnerOrder } from '../../lib/owner-order-data'
 import {
-  addOwnerOrder,
-  getNextOwnerOrderSequence,
-  type OwnerOrder,
-} from '../../lib/owner-order-data'
-import {
-  getOwnerProducts,
+  fetchOwnerProducts,
   getProductStockStatus,
   productCategories,
-  updateOwnerProduct,
   type OwnerProduct,
 } from '../../lib/owner-product-data'
+import { ownerApi } from '../../lib/api/services'
 
 type OrderType = 'dine-in' | 'takeaway' | 'delivery'
 type PaymentMethod = 'tunai' | 'qris' | 'transfer'
@@ -115,9 +111,9 @@ function pad(value: number) {
   return String(value).padStart(2, '0')
 }
 
-function buildPosReference(sequence: number, date: Date) {
+function buildPosReference(date: Date) {
   const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
-  return `RTS-MAN-${stamp}-${String(sequence).padStart(3, '0')}`
+  return `#POS-${stamp}-${String(Date.now()).slice(-4)}`
 }
 
 function formatDateLabel(date: Date) {
@@ -154,10 +150,9 @@ function escapeHtml(value: string) {
 export default function OwnerPosPage() {
   const [session] = useState(() => getOwnerSession())
   const [now] = useState(() => new Date())
-  const [products, setProducts] = useState<OwnerProduct[]>(() => getOwnerProducts())
-  const [referenceCode, setReferenceCode] = useState(() =>
-    buildPosReference(getNextOwnerOrderSequence(), new Date()),
-  )
+  const [products, setProducts] = useState<OwnerProduct[]>([])
+  const [referenceCode, setReferenceCode] = useState(() => buildPosReference(new Date()))
+  useEffect(() => { fetchOwnerProducts({ limit: 200 }).then(setProducts).catch(() => undefined) }, [])
 
   const [orderType, setOrderType] = useState<OrderType>('dine-in')
   const [query, setQuery] = useState('')
@@ -383,83 +378,38 @@ export default function OwnerPosPage() {
     receiptWindow.print()
   }
 
-  function handlePay() {
-    if (cartLines.length === 0) {
-      showToast('Pilih minimal satu produk sebelum membayar.', 'danger')
-      return
-    }
-
-    if (paymentMethod === 'tunai' && cashValue < total) {
-      showToast(
-        `Uang diterima kurang ${formatRupiah(total - cashValue)} dari total tagihan.`,
-        'danger',
-      )
-      return
-    }
-
+    async function handlePay() {
+    if (cartLines.length === 0) { showToast('Pilih minimal satu produk sebelum membayar.', 'danger'); return }
+    if (paymentMethod === 'tunai' && cashValue < total) { showToast(`Uang diterima kurang ${formatRupiah(total - cashValue)} dari total tagihan.`, 'danger'); return }
     const outOfStock = cartLines.find((line) => line.qty > line.product.stock)
-    if (outOfStock) {
-      showToast(
-        `Stok ${outOfStock.product.name} tinggal ${outOfStock.product.stock} ${outOfStock.product.stockUnit}.`,
-        'danger',
-      )
-      return
-    }
-
-    const createdAt = new Date()
-    const sequence = getNextOwnerOrderSequence()
-    const code = buildPosReference(sequence, createdAt)
-    const order: OwnerOrder = {
-      id: `ord-pos-${Date.now()}`,
-      code,
-      createdAt: createdAt.toISOString(),
-      customerName: customerName.trim() || 'Pelanggan Umum',
-      customerPhone: customerPhone.trim() || '-',
-      fulfillment: orderType === 'delivery' ? 'dikirim' : 'ambil',
-      address: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
-      items: cartLines.map((line) => ({
-        name: line.product.name,
-        qty: line.qty,
-        unitPrice: line.product.price,
-        note: line.product.detail,
-      })),
-      total,
-      paymentMethod: paymentLabels[paymentMethod],
-      paymentStatus: 'lunas',
-      status: 'selesai',
-      isNew: false,
-      note:
-        [
-          orderTypeLabels[orderType],
-          customerNote.trim(),
-          orderType === 'delivery' && deliveryAddress.trim()
-            ? `Alamat: ${deliveryAddress.trim()}`
-            : '',
-        ]
-          .filter(Boolean)
-          .join(' • ') || undefined,
-    }
-
-    for (const line of cartLines) {
-      updateOwnerProduct({
-        ...line.product,
-        stock: Math.max(0, line.product.stock - line.qty),
+    if (outOfStock) { showToast(`Stok ${outOfStock.product.name} tinggal ${outOfStock.product.stock} ${outOfStock.product.stockUnit}.`, 'danger'); return }
+    try {
+      const res: any = await ownerApi.createPosOrder({
+        customerName: customerName.trim() || 'Pelanggan Umum',
+        customerPhone: customerPhone.trim() || undefined,
+        fulfillment: orderType === 'delivery' ? 'dikirim' : 'ambil',
+        address: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
+        note: [orderTypeLabels[orderType], customerNote.trim(), orderType === 'delivery' && deliveryAddress.trim() ? `Alamat: ${deliveryAddress.trim()}` : ''].filter(Boolean).join(' ? ') || undefined,
+        paymentMethod: paymentLabels[paymentMethod],
+        paymentStatus: 'lunas',
+        items: cartLines.map((line) => ({ productId: line.product.id, qty: line.qty })),
       })
+      const saved = res?.data ?? res
+      const order: OwnerOrder = {
+        id: String(saved?.id ?? `ord-pos-${Date.now()}`), code: String(saved?.code ?? buildPosReference(new Date())), createdAt: String(saved?.createdAt ?? new Date().toISOString()),
+        customerName: customerName.trim() || 'Pelanggan Umum', customerPhone: customerPhone.trim() || '-',
+        fulfillment: orderType === 'delivery' ? 'dikirim' : 'ambil', address: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
+        items: cartLines.map((line) => ({ name: line.product.name, qty: line.qty, unitPrice: line.product.price, note: line.product.detail })),
+        total, paymentMethod: paymentLabels[paymentMethod], paymentStatus: 'lunas', status: 'selesai', isNew: false,
+      }
+      setLastOrder(order); setCart([]); setPromoActive(false); setCashReceived(''); setCustomerName(''); setCustomerPhone(''); setCustomerNote(''); setDeliveryAddress('')
+      setReferenceCode(buildPosReference(new Date()))
+      await fetchOwnerProducts({ limit: 200 }).then(setProducts).catch(() => undefined)
+      printReceipt(order)
+      showToast(`Transaksi ${order.code} berhasil dan stok produk sudah diperbarui.`, 'success')
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyimpan transaksi POS.', 'danger')
     }
-    addOwnerOrder(order)
-
-    setProducts(getOwnerProducts())
-    setLastOrder(order)
-    setCart([])
-    setPromoActive(false)
-    setCashReceived('')
-    setCustomerName('')
-    setCustomerPhone('')
-    setCustomerNote('')
-    setDeliveryAddress('')
-    setReferenceCode(buildPosReference(getNextOwnerOrderSequence(), new Date()))
-    printReceipt(order)
-    showToast(`Transaksi ${code} berhasil dan stok produk sudah diperbarui.`, 'success')
   }
 
   function handleHold() {

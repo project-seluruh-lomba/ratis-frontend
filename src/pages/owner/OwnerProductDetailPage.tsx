@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -26,12 +26,13 @@ import StockAdjustModal, {
 } from '../../components/owner/StockAdjustModal'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
-  getOwnerProducts,
+  fetchOwnerProducts,
   getProductStockStatus,
   stockStatusMeta,
   updateOwnerProduct,
   type OwnerProduct,
 } from '../../lib/owner-product-data'
+import { ownerApi } from '../../lib/api/services'
 
 type LogCategory = 'penjualan' | 'restock' | 'penyesuaian'
 
@@ -169,9 +170,11 @@ export default function OwnerProductDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [session] = useState(getOwnerSession)
-  const [product, setProduct] = useState<OwnerProduct | undefined>(() =>
-    getOwnerProducts().find((item) => item.id === id),
-  )
+  const [product, setProduct] = useState<OwnerProduct | undefined>(undefined)
+  useEffect(() => {
+    if (!id) return
+    fetchOwnerProducts({ limit: 200 }).then((list) => setProduct(list.find((item) => item.id === id))).catch(() => undefined)
+  }, [id])
   const [filter, setFilter] = useState<LogFilter>('semua')
   const [stockModal, setStockModal] = useState<'tambah' | 'kurangi' | null>(null)
   const [manualLogs, setManualLogs] = useState<Omit<StockLog, 'id' | 'after' | 'before'>[]>([])
@@ -238,49 +241,28 @@ export default function OwnerProductDetailPage() {
     window.setTimeout(() => setToast(null), 3500)
   }
 
-  function handleAdjustStock({ mode, amount, reason, note }: StockAdjustPayload) {
+  async function handleAdjustStock({ mode, amount, reason, note }: StockAdjustPayload) {
     if (!product || !session) return
     const delta = mode === 'tambah' ? amount : -amount
     const now = new Date()
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ]
-    const time = `${String(now.getHours()).padStart(2, '0')}.${String(
-      now.getMinutes(),
-    ).padStart(2, '0')} WIB`
-
-    const nextProduct = { ...product, stock: Math.max(0, product.stock + delta) }
-    setProduct(nextProduct)
-    updateOwnerProduct(nextProduct)
-    setManualLogs((current) => [
-      {
-        date: `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`,
-        time,
-        type: mode === 'tambah' ? 'Produksi Masuk' : 'Koreksi Stok',
-        delta,
-        category: mode === 'tambah' ? 'restock' : 'penyesuaian',
-        reference: reason,
-        note: note ? [note] : [],
-        actor: session.name,
-        actorRole: 'Pemilik',
-      },
-      ...current,
-    ])
-    showToast(
-      `Stok ${product.name} diperbarui ${delta > 0 ? '+' : ''}${delta} ${product.stockUnit}.`,
-    )
-    setStockModal(null)
+    const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des']
+    const time = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')} WIB`
+    try {
+      const res: any = await ownerApi.adjustProductStock(product.id, { mode, amount, reason, note })
+      const saved = res?.data ?? res
+      const nextProduct = { ...product, ...saved, stock: Number(saved?.stock ?? Math.max(0, product.stock + delta)), category: saved?.category?.name ?? saved?.category ?? product.category }
+      setProduct(nextProduct)
+      updateOwnerProduct(nextProduct)
+      setManualLogs((current) => [
+        { date: `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`, time, type: mode === 'tambah' ? 'Produksi Masuk' : 'Koreksi Stok', delta, category: mode === 'tambah' ? 'restock' : 'penyesuaian', reference: reason, note: note ? [note] : [], actor: session.name, actorRole: 'Pemilik' },
+        ...current,
+      ])
+      showToast(`Stok ${product.name} diperbarui ${delta > 0 ? '+' : ''}${delta} ${product.stockUnit}.`)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyesuaikan stok.')
+    } finally {
+      setStockModal(null)
+    }
   }
 
   function handleDownloadLog() {

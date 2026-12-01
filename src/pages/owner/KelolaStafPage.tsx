@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Briefcase,
@@ -27,11 +27,11 @@ import {
 import OwnerAddStaffModal from '../../components/owner/OwnerAddStaffModal'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
+  fetchOwnerStaff,
   getOwnerStaff,
   staffAvatarMeta,
   staffQuota,
   staffStatusMeta,
-  updateOwnerStaffStatus,
   type StaffMember,
   type StaffRole,
 } from '../../lib/owner-staff-data'
@@ -163,7 +163,8 @@ function StaffAccessChips({ staff }: { staff: StaffMember }) {
 
 export default function KelolaStafPage() {
   const [session] = useState(getOwnerSession)
-  const [staffList, setStaffList] = useState<StaffMember[]>(getOwnerStaff)
+  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  useEffect(() => { fetchOwnerStaff().then(setStaffList).catch(() => undefined) }, [])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<'All' | StaffMember['status']>('All')
   const [selectedRole, setSelectedRole] = useState<'All' | StaffRole>('All')
@@ -211,11 +212,8 @@ export default function KelolaStafPage() {
   function confirmToggleStatus() {
     if (!pendingStaff) return
 
-    updateOwnerStaffStatus(
-      pendingStaff.id,
-      pendingStaff.status === 'Aktif' ? 'Nonaktif' : 'Aktif',
-    )
-    setStaffList(getOwnerStaff())
+    const next = pendingStaff.status === 'Aktif' ? 'Nonaktif' : 'Aktif';
+    import('../../lib/api/services').then(({ownerApi})=>ownerApi.updateStaffStatus(pendingStaff.id,{status:next}).then(()=>fetchOwnerStaff().then(setStaffList))).catch(()=>undefined)
     setPendingStaff(null)
   }
 

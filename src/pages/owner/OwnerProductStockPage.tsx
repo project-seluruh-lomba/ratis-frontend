@@ -32,9 +32,10 @@ import {
 } from 'lucide-react'
 import StockAdjustModal from '../../components/owner/StockAdjustModal'
 import { getOwnerSession } from '../../lib/owner-auth'
+import { ownerApi } from '../../lib/api/services'
 import {
   addOwnerProduct,
-  getOwnerProducts,
+  fetchOwnerProducts,
   getProductStockStatus,
   productCategories,
   stockStatusMeta,
@@ -238,7 +239,8 @@ export default function OwnerProductStockPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [session] = useState(getOwnerSession)
-  const [products, setProducts] = useState<OwnerProduct[]>(getOwnerProducts)
+  const [products, setProducts] = useState<OwnerProduct[]>([])
+  const [, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('semua')
   const [etalase, setEtalase] = useState('semua')
@@ -248,16 +250,29 @@ export default function OwnerProductStockPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [actionTarget, setActionTarget] = useState<OwnerProduct | null>(null)
   const [stockTarget, setStockTarget] = useState<OwnerProduct | null>(null)
-  const [formState, setFormState] = useState<{ product: OwnerProduct | null } | null>(() => {
-    const editId = searchParams.get('edit')
-    if (!editId) return null
-    const target = getOwnerProducts().find((item) => item.id === editId)
-    return target ? { product: target } : null
-  })
+  const [formState, setFormState] = useState<{ product: OwnerProduct | null } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<OwnerProduct | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const loadProducts = async () => {
+    setLoading(true)
+    try {
+      const list = await fetchOwnerProducts({ limit: 200 })
+      setProducts(list)
+      const editId = searchParams.get('edit')
+      if (editId) {
+        const target = list.find((item) => item.id === editId)
+        if (target) setFormState({ product: target })
+      }
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal memuat produk.', 'danger')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { loadProducts() }, [])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 4000)
@@ -374,67 +389,61 @@ export default function OwnerProductStockPage() {
     )
   }
 
-  function adjustStock(product: OwnerProduct, delta: number, reason: string) {
-    const nextProduct = { ...product, stock: Math.max(0, product.stock + delta) }
-    updateOwnerProduct(nextProduct)
-    setProducts((current) =>
-      current.map((item) => (item.id === nextProduct.id ? nextProduct : item)),
-    )
-    const sign = delta > 0 ? '+' : ''
-    showToast(
-      `Stok ${product.name} diperbarui ${sign}${delta} ${product.stockUnit} (${reason.toLowerCase()}).`,
-    )
-  }
-
-  function handleSaveProduct(values: ProductFormValues, product: OwnerProduct | null) {
-    const price = Number(values.price)
-    const stock = Number(values.stock)
-    const minStock = Number(values.minStock)
-
-    if (product) {
-      const edited: OwnerProduct = {
-        ...product,
-        name: values.name.trim(),
-        category: values.category,
-        price,
-        detail: values.detail.trim(),
-        minStock,
-        stockUnit: values.stockUnit.trim() || product.stockUnit,
-      }
-      updateOwnerProduct(edited)
-      setProducts((current) => current.map((item) => (item.id === edited.id ? edited : item)))
-      showToast('Perubahan produk berhasil disimpan.')
-    } else {
-      const nextProduct: OwnerProduct = {
-        id: `prd-${Date.now()}`,
-        name: values.name.trim(),
-        sku: `SKU-${String(Date.now()).slice(-6)}`,
-        category: values.category,
-        price,
-        detail: values.detail.trim() || 'per pcs',
-        stock,
-        stockUnit: values.stockUnit.trim() || 'pcs',
-        minStock,
-        sold: 0,
-        soldUnit: values.stockUnit.trim() || 'pcs',
-        soldPeriod: 'belum ada',
-        etalase: 'aktif',
-      }
-      addOwnerProduct(nextProduct)
-      setProducts((current) => [nextProduct, ...current])
-      showToast('Produk baru berhasil ditambahkan ke katalog.')
+  async function adjustStock(product: OwnerProduct, delta: number, reason: string) {
+    const amount = Math.abs(delta)
+    const mode = delta >= 0 ? 'tambah' : 'kurangi'
+    try {
+      const res: any = await ownerApi.adjustProductStock(product.id, { mode, amount, reason })
+      const saved = res?.data ?? res
+      const nextProduct = { ...product, ...saved, category: saved?.category?.name ?? saved?.category ?? product.category }
+      updateOwnerProduct(nextProduct)
+      setProducts((current) => current.map((item) => (item.id === nextProduct.id ? nextProduct : item)))
+      const sign = delta > 0 ? '+' : ''
+      showToast(`Stok ${product.name} diperbarui ${sign}${delta} ${product.stockUnit} (${reason.toLowerCase()}).`)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyesuaikan stok.', 'danger')
     }
-
-    setFormState(null)
-    resetPage()
   }
 
-  function handleDelete() {
+  async function handleSaveProduct(values: ProductFormValues, product: OwnerProduct | null) {
+    const payload = {
+      name: values.name.trim(), category: values.category, price: Number(values.price),
+      stock: Number(values.stock), minStock: Number(values.minStock),
+      stockUnit: values.stockUnit.trim() || 'pcs', detail: values.detail.trim() || 'per pcs',
+      etalase: product?.etalase ?? 'aktif',
+    }
+    try {
+      if (product) {
+        const res: any = await ownerApi.updateProduct(product.id, payload)
+        const saved = res?.data ?? res
+        updateOwnerProduct({ ...product, ...payload, ...saved, category: saved?.category?.name ?? saved?.category ?? payload.category })
+        showToast('Perubahan produk berhasil disimpan.')
+      } else {
+        const res: any = await ownerApi.createProduct(payload)
+        const saved = res?.data ?? res
+        addOwnerProduct({ ...payload, id: String(saved?.id ?? `prd-${Date.now()}`), sku: String(saved?.sku ?? '-'), sold: Number(saved?.sold ?? 0), soldUnit: payload.stockUnit, soldPeriod: 'total', etalase: 'aktif', category: saved?.category?.name ?? saved?.category ?? payload.category } as OwnerProduct)
+        showToast('Produk baru berhasil ditambahkan ke katalog.')
+      }
+      await loadProducts()
+      setFormState(null)
+      resetPage()
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyimpan produk.', 'danger')
+    }
+  }
+
+  async function handleDelete() {
     if (!deleteTarget) return
-    setProducts((current) => current.filter((item) => item.id !== deleteTarget.id))
-    setSelected((current) => current.filter((id) => id !== deleteTarget.id))
-    setDeleteTarget(null)
-    showToast('Produk dihapus dari katalog.')
+    try {
+      await ownerApi.deleteProduct(deleteTarget.id)
+      setSelected((current) => current.filter((id) => id !== deleteTarget.id))
+      await loadProducts()
+      showToast('Produk dihapus dari katalog.')
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menghapus produk.', 'danger')
+    } finally {
+      setDeleteTarget(null)
+    }
   }
 
   function handleExport() {

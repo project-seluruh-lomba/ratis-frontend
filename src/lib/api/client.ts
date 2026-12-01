@@ -1,5 +1,6 @@
-﻿import axios, { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { clearAdminSession, getAdminToken } from '../auth';
+import { clearOwnerSession, getOwnerToken } from '../owner-auth';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
@@ -7,7 +8,10 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = getAdminToken();
+  const path = window.location.pathname;
+  const ownerToken = getOwnerToken();
+  const adminToken = getAdminToken();
+  const token = path.startsWith('/admin') ? adminToken : path.startsWith('/owner') || path === '/' ? ownerToken : adminToken || ownerToken;
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -22,9 +26,13 @@ api.interceptors.response.use(
   (error: AxiosError<any>) => {
     const status = error.response?.status;
     if (status === 401) {
-      clearAdminSession();
-      if (window.location.pathname !== '/admin/login') {
-        window.location.assign('/admin/login');
+      const path = window.location.pathname;
+      if (path.startsWith('/admin')) {
+        clearAdminSession();
+        if (path !== '/admin/login') window.location.assign('/admin/login');
+      } else {
+        clearOwnerSession();
+        if (path !== '/' && path !== '/owner/login') window.location.assign('/');
       }
     }
     const message =

@@ -150,3 +150,24 @@ export type PaginatedLogs = {
   meta: { page: number; limit: number; total: number };
   summary: LogSummary;
 };
+
+export type OwnerApiUser = { id: string; name: string; email: string; role: string; isActive: boolean; phone?: string | null };
+export type OwnerApiShop = {
+  id: string; name: string; slug: string; description?: string | null; phone?: string | null; email?: string | null;
+  address?: string | null; addressNote?: string | null; nib?: string | null; photoUrl?: string | null; status: ShopStatus;
+  statusReason?: string | null; verifiedAt?: string | null; createdAt?: string; updatedAt?: string; operationalHours?: any; profileData?: any;
+};
+export type OwnerDashboardData = {
+  shop: OwnerApiShop;
+  summary: { omzet: number; completedOrders: number; activeOrders: number; lowStockCount: number };
+  trend: { label: string; omzet: number }[];
+  topProducts: any[];
+  ordersNeedingAction: any[];
+  lowStockItems: any[];
+  notifications: { id: string; title: string; message: string; time: string; to: string }[];
+};
+export type OwnerProductsResponse = { data: any[]; meta?: { page: number; limit: number; total: number } };
+export type OwnerOrdersResponse = { data: any[]; meta?: { page: number; limit: number; total: number }; summary?: any };
+export type OwnerFinanceResponse = { data: any[]; meta?: { page: number; limit: number; total: number }; summary?: any };
+export type OwnerStaffResponse = { data: any[]; summary?: { total: number; active: number; quota: number } };
+export type OwnerReportsResponse = { data: any };

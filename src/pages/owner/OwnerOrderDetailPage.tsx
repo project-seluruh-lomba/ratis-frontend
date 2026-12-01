@@ -33,7 +33,7 @@ import OrderConfirmModal, {
 } from '../../components/owner/OrderConfirmModal'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
-  getOwnerOrders,
+  fetchOwnerOrders,
   ownerFulfillmentLabels,
   ownerOrderStatusMeta,
   ownerPaymentStatusMeta,
@@ -44,10 +44,10 @@ import {
   type OwnerOrderFulfillment,
 } from '../../lib/owner-order-data'
 import {
-  getOwnerProducts,
-  restoreProductStock,
+  fetchOwnerProducts,
   type OwnerProduct,
 } from '../../lib/owner-product-data'
+import { ownerApi } from '../../lib/api/services'
 
 type ToastTone = 'success' | 'info' | 'danger'
 type Toast = { message: string; tone: ToastTone }
@@ -394,18 +394,30 @@ function TransferProofMock({
 export default function OwnerOrderDetailPage() {
   const { id } = useParams()
   const [session] = useState(getOwnerSession)
-  const [allOrders] = useState<OwnerOrder[]>(getOwnerOrders)
-  const [products] = useState<OwnerProduct[]>(getOwnerProducts)
-  const [order, setOrder] = useState<OwnerOrder | null>(
-    () => getOwnerOrders().find((item) => item.id === id) ?? null,
-  )
+  const [allOrders, setAllOrders] = useState<OwnerOrder[]>([])
+  const [products, setProducts] = useState<OwnerProduct[]>([])
+  const [order, setOrder] = useState<OwnerOrder | null>(null)
+  const [loading, setLoading] = useState(true)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [confirmMode, setConfirmMode] = useState<'process' | 'complete' | null>(null)
   const [proofOpen, setProofOpen] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
 
   useEffect(() => {
-    setOrder(getOwnerOrders().find((item) => item.id === id) ?? null)
+    let mounted = true
+    async function load() {
+      setLoading(true)
+      try {
+        const [orders, prods] = await Promise.all([fetchOwnerOrders({ limit: 100 }), fetchOwnerProducts({ limit: 200 })])
+        if (!mounted) return
+        setAllOrders(orders); setProducts(prods)
+        setOrder(orders.find((item) => item.id === id) ?? null)
+      } catch (err: any) {
+        if (mounted) setToast({ message: err?.response?.data?.message || 'Gagal memuat pesanan.', tone: 'danger' })
+      } finally { if (mounted) setLoading(false) }
+    }
+    load()
+    return () => { mounted = false }
   }, [id])
 
   useEffect(() => {
@@ -422,6 +434,7 @@ export default function OwnerOrderDetailPage() {
     setToast({ message, tone })
   }
 
+  if (loading) return <div className="p-6 text-sm text-slate-500">Memuat pesanan...</div>
   if (!order) {
     return (
       <div className="flex min-h-[calc(100vh-12rem)] items-center justify-center">
@@ -495,56 +508,34 @@ export default function OwnerOrderDetailPage() {
             ? 'Pesanan selesai dan bersifat final. Tidak ada tindakan lanjutan yang diperlukan.'
             : 'Pesanan dibatalkan dan bersifat final. Hubungi tim Ratis jika perlu bantuan.'
 
-  function handleConfirmProcess({ notifyWhatsApp }: OrderConfirmResult) {
+  async function handleConfirmProcess({ notifyWhatsApp }: OrderConfirmResult) {
     if (!order) return
-    const next: OwnerOrder = { ...order, status: 'diproses' }
-    updateOwnerOrder(next)
-    setOrder(next)
-    setConfirmMode(null)
-    showToast(
-      `Pesanan ${order.code} mulai diproses.${
-        notifyWhatsApp
-          ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.`
-          : ''
-      }`,
-    )
+    try {
+      const res: any = await ownerApi.updateOrderStatus(order.id, { status: 'diproses' })
+      const next = res?.data ?? res
+      updateOwnerOrder(next); setOrder(next); setConfirmMode(null)
+      showToast(`Pesanan ${order.code} mulai diproses.${notifyWhatsApp ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.` : ''}`)
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal memproses pesanan.', 'danger') }
   }
 
-  function handleConfirmComplete({ notifyWhatsApp }: OrderConfirmResult) {
+  async function handleConfirmComplete({ notifyWhatsApp }: OrderConfirmResult) {
     if (!order) return
-    const next: OwnerOrder = { ...order, status: 'selesai' }
-    updateOwnerOrder(next)
-    setOrder(next)
-    setConfirmMode(null)
-    showToast(
-      `Pesanan ${order.code} selesai. Pemasukan sudah tercatat otomatis.${
-        notifyWhatsApp
-          ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.`
-          : ''
-      }`,
-    )
+    try {
+      const res: any = await ownerApi.updateOrderStatus(order.id, { status: 'selesai' })
+      const next = res?.data ?? res
+      updateOwnerOrder(next); setOrder(next); setConfirmMode(null)
+      showToast(`Pesanan ${order.code} selesai. Pemasukan sudah tercatat otomatis.${notifyWhatsApp ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.` : ''}`)
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal menyelesaikan pesanan.', 'danger') }
   }
 
-  function handleCancel({ reason, notifyWhatsApp }: CancelOrderResult) {
+  async function handleCancel({ reason, notifyWhatsApp }: CancelOrderResult) {
     if (!order) return
-    restoreProductStock(order.items)
-    const next: OwnerOrder = {
-      ...order,
-      status: 'dibatalkan',
-      cancelReason: reason,
-      paymentStatus: 'batal',
-    }
-    updateOwnerOrder(next)
-    setOrder(next)
-    setCancelOpen(false)
-    showToast(
-      `Pesanan ${order.code} dibatalkan. Stok sudah dikembalikan.${
-        notifyWhatsApp
-          ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.`
-          : ''
-      }`,
-      'info',
-    )
+    try {
+      const res: any = await ownerApi.updateOrderStatus(order.id, { status: 'dibatalkan', reason })
+      const next = res?.data ?? res
+      updateOwnerOrder(next); setOrder(next); setCancelOpen(false)
+      showToast(`Pesanan ${order.code} dibatalkan. Stok sudah dikembalikan.${notifyWhatsApp ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.` : ''}`, 'info')
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal membatalkan pesanan.', 'danger') }
   }
 
   async function handleCopyInfo() {

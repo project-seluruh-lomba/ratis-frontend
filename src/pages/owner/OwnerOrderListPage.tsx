@@ -39,24 +39,23 @@ import CancelOrderModal, {
 } from '../../components/owner/CancelOrderModal'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
-  addOwnerOrder,
   buildOwnerOrderCode,
+  fetchOwnerOrders,
   getNextOwnerOrderSequence,
   getOwnerOrders,
   ownerFulfillmentLabels,
   ownerOrderStatusMeta,
   ownerPaymentStatusMeta,
-  updateOwnerOrder,
   type OwnerOrder,
   type OwnerOrderFulfillment,
   type OwnerOrderItem,
   type OwnerOrderStatus,
 } from '../../lib/owner-order-data'
 import {
-  getOwnerProducts,
-  restoreProductStock,
+  fetchOwnerProducts,
   type OwnerProduct,
 } from '../../lib/owner-product-data'
+import { ownerApi } from '../../lib/api/services'
 
 type StatusFilter = 'semua' | OwnerOrderStatus
 type ToastTone = 'success' | 'info' | 'danger'
@@ -219,6 +218,7 @@ function ManualOrderModal({
     }
 
     const items: OwnerOrderItem[] = selectedLines.map(({ product, qty }) => ({
+      productId: product.id,
       name: product.name,
       qty,
       unitPrice: product.price,
@@ -415,11 +415,11 @@ export default function OwnerOrderListPage() {
   const navigate = useNavigate()
   const [session] = useState(getOwnerSession)
   const [searchParams, setSearchParams] = useSearchParams()
-  const [orders, setOrders] = useState<OwnerOrder[]>(getOwnerOrders)
-  const [products] = useState<OwnerProduct[]>(getOwnerProducts)
+  const [orders, setOrders] = useState<OwnerOrder[]>([])
+  const [products, setProducts] = useState<OwnerProduct[]>([])
   const [status, setStatus] = useState<StatusFilter>('semua')
   const [fulfillment, setFulfillment] = useState<'semua' | OwnerOrderFulfillment>('semua')
-  const [range, setRange] = useState<'hari-ini' | '7' | '30'>('hari-ini')
+  const [range, setRange] = useState<'hari-ini' | '7' | '30' | 'semua'>('hari-ini')
   const [query, setQuery] = useState(() => searchParams.get('cari') ?? '')
   const [page, setPage] = useState(1)
   const [cancelTarget, setCancelTarget] = useState<OwnerOrder | null>(null)
@@ -427,6 +427,17 @@ export default function OwnerOrderListPage() {
   const [toast, setToast] = useState<Toast | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const loadOrders = async () => {
+    try {
+      const [orderList, productList] = await Promise.all([fetchOwnerOrders({ limit: 200 }), fetchOwnerProducts({ limit: 200 })])
+      setOrders(orderList)
+      setProducts(productList)
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal memuat pesanan.', 'danger')
+    }
+  }
+
+  useEffect(() => { loadOrders() }, [])
   useEffect(() => {
     const keyword = searchParams.get('cari')
     if (keyword !== null) {
@@ -476,8 +487,8 @@ export default function OwnerOrderListPage() {
         const difference =
           (now.getTime() - new Date(order.createdAt).getTime()) / (1000 * 60 * 60 * 24)
         if (difference > limit) return false
-      } else if (!isSameDay(order.createdAt, now)) {
-        return false
+      } else if (range === 'hari-ini') {
+        if (!isSameDay(order.createdAt, now)) return false
       }
       if (keyword) {
         const haystack = `${order.code} ${order.customerName} ${order.customerPhone} ${order.items
@@ -531,59 +542,39 @@ export default function OwnerOrderListPage() {
     }
   }
 
-  function updateStatus(
-    order: OwnerOrder,
-    nextStatus: OwnerOrderStatus,
-    extra?: Partial<OwnerOrder>,
-  ) {
-    const nextOrder: OwnerOrder = { ...order, ...extra, status: nextStatus }
-    updateOwnerOrder(nextOrder)
-    setOrders((current) =>
-      current.map((item) => (item.id === nextOrder.id ? nextOrder : item)),
-    )
+  // status update handled by API calls
+
+  async function handleProcess(order: OwnerOrder) {
+    try { await ownerApi.updateOrderStatus(order.id, { status: 'diproses' }); await loadOrders(); showToast(`Pesanan ${order.code} mulai diproses.`) }
+    catch (err: any) { showToast(err?.response?.data?.message || 'Gagal memproses pesanan.', 'danger') }
   }
 
-  function handleProcess(order: OwnerOrder) {
-    updateStatus(order, 'diproses')
-    showToast(`Pesanan ${order.code} mulai diproses.`)
+  async function handleComplete(order: OwnerOrder) {
+    try { await ownerApi.updateOrderStatus(order.id, { status: 'selesai' }); await loadOrders(); showToast(`Pesanan ${order.code} ditandai selesai.`) }
+    catch (err: any) { showToast(err?.response?.data?.message || 'Gagal menyelesaikan pesanan.', 'danger') }
   }
 
-  function handleComplete(order: OwnerOrder) {
-    updateStatus(order, 'selesai')
-    showToast(`Pesanan ${order.code} ditandai selesai.`)
-  }
+  function openCancel(order: OwnerOrder) { setCancelTarget(order) }
 
-  function openCancel(order: OwnerOrder) {
-    setCancelTarget(order)
-  }
-
-  function handleCancelOrder({ reason, notifyWhatsApp }: CancelOrderResult) {
+  async function handleCancelOrder({ reason, notifyWhatsApp }: CancelOrderResult) {
     if (!cancelTarget) return
-    restoreProductStock(cancelTarget.items)
-    updateStatus(cancelTarget, 'dibatalkan', {
-      cancelReason: reason,
-      paymentStatus: 'batal',
-    })
-    showToast(
-      `Pesanan ${cancelTarget.code} dibatalkan. Stok sudah dikembalikan.${
-        notifyWhatsApp
-          ? ` Notifikasi WhatsApp dikirim ke ${cancelTarget.customerName}.`
-          : ''
-      }`,
-      'info',
-    )
-    setCancelTarget(null)
+    try {
+      await ownerApi.updateOrderStatus(cancelTarget.id, { status: 'dibatalkan', reason })
+      setCancelTarget(null); await loadOrders()
+      showToast(`Pesanan ${cancelTarget.code} dibatalkan. Stok sudah dikembalikan.${notifyWhatsApp ? ` Notifikasi WhatsApp dikirim ke ${cancelTarget.customerName}.` : ''}`, 'info')
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal membatalkan pesanan.', 'danger') }
   }
 
-  function handleCreateManual(order: OwnerOrder) {
-    addOwnerOrder(order)
-    setOrders((current) => [order, ...current])
-    setManualOpen(false)
-    setStatus('semua')
-    setRange('hari-ini')
-    setQuery('')
-    setPage(1)
-    showToast(`Pesanan manual ${order.code} berhasil dicatat.`)
+  async function handleCreateManual(order: OwnerOrder) {
+    try {
+      await ownerApi.createManualOrder({
+        customerName: order.customerName, customerPhone: order.customerPhone, fulfillment: order.fulfillment,
+        address: order.address, note: order.note, paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
+        items: order.items.map((i) => ({ productId: i.productId, qty: i.qty, note: i.note })),
+      })
+      setManualOpen(false); setStatus('semua'); setRange('hari-ini'); setQuery(''); setPage(1)
+      await loadOrders(); showToast(`Pesanan manual berhasil dicatat.`)
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal membuat pesanan manual.', 'danger') }
   }
 
   function handleExport() {
@@ -888,7 +879,7 @@ export default function OwnerOrderListPage() {
             <select
               value={range}
               onChange={(event) => {
-                setRange(event.target.value as 'hari-ini' | '7' | '30')
+                setRange(event.target.value as 'hari-ini' | '7' | '30' | 'semua')
                 setPage(1)
               }}
               className="h-10 w-full appearance-none rounded-xl border border-line bg-white pl-9 pr-8 text-[11.5px] font-medium text-ink outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10"
@@ -896,6 +887,7 @@ export default function OwnerOrderListPage() {
               <option value="hari-ini">Hari ini, {shortDate}</option>
               <option value="7">7 hari terakhir</option>
               <option value="30">30 hari terakhir</option>
+              <option value="semua">Semua tanggal</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
           </label>

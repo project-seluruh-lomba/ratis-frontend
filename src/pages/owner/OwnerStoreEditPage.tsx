@@ -39,12 +39,13 @@ import {
 } from '../../lib/owner-auth'
 import { ownerStatusMeta } from '../../lib/owner-dashboard-data'
 import {
+  fetchOwnerStoreProfile,
   getOwnerStoreProfile,
   getOwnerStoreSchedule,
   getStoreSlug,
-  saveOwnerStoreProfile,
   type StoreScheduleEntry,
 } from '../../lib/owner-store-profile-data'
+import { ownerApi } from '../../lib/api/services'
 
 type ToastTone = 'success' | 'info' | 'danger'
 
@@ -402,44 +403,30 @@ export default function OwnerStoreEditPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
     const nextErrors = validate()
     setErrors(nextErrors)
-
     if (Object.keys(nextErrors).length > 0) {
       showToast('Periksa kembali isian yang ditandai merah sebelum menyimpan.', 'danger')
       window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
-
     setSaving(true)
-    await new Promise((resolve) => setTimeout(resolve, 700))
-
-    const localWhatsapp = toLocalWhatsapp(whatsapp)
-
-    saveOwnerStoreProfile({
-      name: name.trim(),
-      category,
-      tagline: tagline.trim(),
-      description: description.trim(),
-      whatsapp: `+62 ${localWhatsapp}`,
-      email: email.trim(),
-      address: address.trim(),
-      addressNote: addressNote.trim(),
-      coordinates: coordinates.trim(),
-      nib: onlyDigits(nib),
-      pirtValue: pirtValue.trim(),
-      halalValue: halalValue.trim(),
-      internalNote: internalNote.trim(),
-      schedule,
-    })
-    updateOwnerStoreName(name.trim())
-
-    navigate('/owner/toko', {
-      state: {
-        toast: `Profil ${name.trim()} berhasil diperbarui dan langsung tayang di storefront.`,
-      },
-    })
+    try {
+      const localWhatsapp = toLocalWhatsapp(whatsapp)
+      await ownerApi.updateShop({
+        name: name.trim(), category, tagline: tagline.trim(), description: description.trim(),
+        whatsapp: `+62 ${localWhatsapp}`, email: email.trim(), address: address.trim(), addressNote: addressNote.trim(),
+        coordinates: coordinates.trim(), nib: onlyDigits(nib), pirtValue: pirtValue.trim(), halalValue: halalValue.trim(),
+        internalNote: internalNote.trim(), schedule, profileData: { category, tagline: tagline.trim(), whatsapp: `+62 ${localWhatsapp}`, addressNote: addressNote.trim(), coordinates: coordinates.trim(), pirtValue: pirtValue.trim(), halalValue: halalValue.trim(), internalNote: internalNote.trim(), schedule },
+      })
+      await fetchOwnerStoreProfile()
+      updateOwnerStoreName(name.trim())
+      navigate('/owner/toko', { state: { toast: `Profil ${name.trim()} berhasil diperbarui dan langsung tayang di storefront.` } })
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Gagal menyimpan profil toko.', 'danger')
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (storeStatus === 'pending' || storeStatus === 'nonaktif') {

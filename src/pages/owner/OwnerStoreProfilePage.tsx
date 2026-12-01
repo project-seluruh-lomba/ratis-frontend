@@ -41,7 +41,7 @@ import {
 } from '../../lib/owner-auth'
 import { ownerStatusMeta } from '../../lib/owner-dashboard-data'
 import {
-  getOwnerStoreProfile,
+   getOwnerStoreProfile,
   getStoreSlug,
   type StoreProfilePhoto,
   type StoreVerificationEntry,

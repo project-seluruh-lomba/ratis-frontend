@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowDownRight,
@@ -27,6 +27,7 @@ import OwnerReportChart from '../../components/owner/OwnerReportChart'
 import OwnerReportExportModal from '../../components/owner/OwnerReportExportModal'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
+  fetchOwnerReports,
   filterReportDays,
   formatReportDateMedium,
   formatReportMonth,
@@ -164,15 +165,14 @@ export default function OwnerReportPage() {
     [period, customStart, customEnd],
   )
 
-  const days = useMemo(
-    () => filterReportDays(range.start, range.end),
-    [range.start, range.end],
-  )
+  const [reportPayload, setReportPayload] = useState<any>(null)
+  useEffect(() => { fetchOwnerReports({ from: range.start, to: range.end }).then(setReportPayload).catch(() => undefined) }, [range.start, range.end])
+  const days = useMemo(() => Array.isArray(reportPayload?.days) ? reportPayload.days : filterReportDays(range.start, range.end), [reportPayload, range.start, range.end])
   const previousDays = useMemo(
     () => getPreviousReportDays(range.start, range.end),
     [range.start, range.end],
   )
-  const summary = useMemo(() => summarizeOwnerReport(days), [days])
+  const summary = useMemo(() => reportPayload?.summary ?? summarizeOwnerReport(days), [reportPayload, days])
   const previous = useMemo(
     () => summarizeOwnerReport(previousDays),
     [previousDays],
@@ -627,8 +627,8 @@ export default function OwnerReportPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {summary.products.map((product, index) => {
-                    const visual = productVisuals[product.visual]
+                  {summary.products.map((product: any, index: number) => {
+                    const visual = (productVisuals as any)[product.visual] ?? productVisuals.lapis
                     const Icon = visual.icon
                     return (
                       <tr

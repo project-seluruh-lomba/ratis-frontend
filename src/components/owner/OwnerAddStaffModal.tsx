@@ -28,7 +28,6 @@ import {
 } from 'lucide-react'
 import { getOwnerSession } from '../../lib/owner-auth'
 import {
-  addOwnerStaff,
   getAvailableStaffSlots,
   isStaffEmailTaken,
   staffQuota,
@@ -36,6 +35,7 @@ import {
   type StaffMember,
   type StaffRole,
 } from '../../lib/owner-staff-data'
+import { ownerApi } from '../../lib/api/services'
 
 type FormValues = {
   name: string
@@ -207,39 +207,32 @@ export default function OwnerAddStaffModal({
     return next
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting || atLimit) return
-
     const nextErrors = validate()
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
-
     setSubmitting(true)
-    submitTimerRef.current = window.setTimeout(() => {
-      const selectedOption =
-        staffRoleOptions.find((option) => option.role === values.role) ?? staffRoleOptions[0]
-      const newStaff: StaffMember = {
-        id: `staff-${Date.now()}`,
-        name: values.name.trim(),
-        email: values.email.trim().toLowerCase(),
-        phone: formatWhatsapp(values.whatsapp),
-        avatarColor: 'blue',
-        avatarInitials: getInitials(values.name),
-        role: values.role,
-        access: [...selectedOption.access],
-        lastActive: 'Baru ditambahkan',
-        lastActiveDevice: 'Belum pernah login',
-        status: 'Aktif',
-      }
-
-      addOwnerStaff(newStaff)
-      onCreated?.()
+    try {
+      const res: any = await ownerApi.createStaff({
+        name: values.name.trim(), email: values.email.trim().toLowerCase(), phone: formatWhatsapp(values.whatsapp),
+        role: values.role, password: values.password,
+      })
+      const created = res?.data ?? res
+      const selectedOption = staffRoleOptions.find((option) => option.role === values.role) ?? staffRoleOptions[0]
+      setCreatedStaff({
+        id: String(created?.id ?? `staff-${Date.now()}`), name: values.name.trim(), email: values.email.trim().toLowerCase(),
+        phone: formatWhatsapp(values.whatsapp), avatarColor: 'blue', avatarInitials: getInitials(values.name),
+        role: values.role, access: [...selectedOption.access], lastActive: 'Baru ditambahkan', lastActiveDevice: 'Belum pernah login', status: 'Aktif',
+      })
       setAvailableSlots(getAvailableStaffSlots())
-      setCreatedStaff(newStaff)
+      onCreated?.()
+    } catch (err: any) {
+      setErrors((prev) => ({ ...prev, email: err?.response?.data?.message || 'Gagal menambah staf.' }))
+    } finally {
       setSubmitting(false)
-      submitTimerRef.current = null
-    }, 700)
+    }
   }
 
   function resetForm() {

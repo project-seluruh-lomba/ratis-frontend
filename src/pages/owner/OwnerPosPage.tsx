@@ -252,7 +252,7 @@ export default function OwnerPosPage() {
       : []
 
   if (!session) {
-    return <Navigate to="/owner/login" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   const activeSession = session

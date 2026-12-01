@@ -505,7 +505,7 @@ export default function OwnerOrderListPage() {
   )[0]
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   const shortDate = new Intl.DateTimeFormat('id-ID', {

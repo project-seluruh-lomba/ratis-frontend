@@ -415,7 +415,7 @@ export default function OwnerOrderDetailPage() {
   }, [toast])
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   function showToast(message: string, tone: ToastTone = 'success') {

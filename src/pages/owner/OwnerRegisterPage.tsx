@@ -413,7 +413,7 @@ export default function OwnerRegisterPage() {
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/pemilikUMKM-login')}
                 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-primary"
               >
                 <ArrowLeft className="size-4" />
@@ -897,7 +897,7 @@ export default function OwnerRegisterPage() {
                   Sudah memiliki akun?{' '}
                   <button
                     type="button"
-                    onClick={() => navigate('/')}
+                    onClick={() => navigate('/pemilikUMKM-login')}
                     className="font-semibold text-primary transition hover:text-primary-hover hover:underline"
                   >
                     Masuk

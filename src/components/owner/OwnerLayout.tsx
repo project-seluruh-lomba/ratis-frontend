@@ -95,7 +95,7 @@ function SidebarContent({
 
   function handleLogout() {
     clearOwnerSession()
-    navigate('/', { replace: true })
+    navigate('/pemilikUMKM-login', { replace: true })
   }
 
   return (
@@ -266,7 +266,7 @@ export default function OwnerLayout() {
   const [query, setQuery] = useState('')
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   const status = ownerStatusMeta[session.storeStatus]
@@ -284,7 +284,7 @@ export default function OwnerLayout() {
 
   function handleLogout() {
     clearOwnerSession()
-    navigate('/', { replace: true })
+    navigate('/pemilikUMKM-login', { replace: true })
   }
 
   return (

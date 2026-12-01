@@ -355,7 +355,7 @@ export default function AdminLoginPage() {
               Bukan staf pengelola portal?{' '}
               <button
                 type="button"
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/pemilikUMKM-login')}
                 className="font-semibold text-primary transition hover:text-primary-hover hover:underline"
               >
                 Masuk ke Portal Mitra Pedagang

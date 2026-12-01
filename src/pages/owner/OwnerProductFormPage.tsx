@@ -181,7 +181,7 @@ export default function OwnerProductFormPage() {
   )
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   function readPhoto(event: ChangeEvent<HTMLInputElement>, onLoad: (value: string) => void) {

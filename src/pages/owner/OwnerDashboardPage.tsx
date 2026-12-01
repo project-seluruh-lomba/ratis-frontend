@@ -217,7 +217,7 @@ export default function OwnerDashboardPage() {
   }, [toast])
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   const greetingName = session.name.startsWith('Pemilik ')

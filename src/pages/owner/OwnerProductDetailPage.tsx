@@ -194,7 +194,7 @@ export default function OwnerProductDetailPage() {
   const filteredLogs = filter === 'semua' ? logs : logs.filter((log) => log.category === filter)
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   if (!product) {

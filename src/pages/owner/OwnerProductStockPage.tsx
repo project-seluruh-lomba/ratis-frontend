@@ -326,7 +326,7 @@ export default function OwnerProductStockPage() {
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id))
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   function showToast(message: string, tone: ToastTone = 'success') {

@@ -376,7 +376,7 @@ export default function OwnerStorefrontPreviewPage() {
   }, [category, query, settings.showOutOfStock, sort])
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/pemilikUMKM-login" replace />
   }
 
   const isActive = session.storeStatus === 'aktif'

@@ -31,13 +31,31 @@ import OwnerStaffEditPage from './pages/owner/OwnerStaffEditPage'
 import OwnerStoreProfilePage from './pages/owner/OwnerStoreProfilePage'
 import OwnerStoreEditPage from './pages/owner/OwnerStoreEditPage'
 import OwnerLayout from './components/owner/OwnerLayout'
+import StaffLayout from './components/staff/StaffLayout'
+import StaffLoginPage from './pages/staff/StaffLoginPage'
+import StaffDashboardPage from './pages/staff/StaffDashboardPage'
+import StaffPlaceholderPage from './pages/staff/StaffPlaceholderPage'
+import StaffOrderListPage from './pages/staff/StaffOrderListPage'
+import StaffOrderDetailPage from './pages/staff/StaffOrderDetailPage'
+import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<OwnerLoginPage />} />
-      <Route path="/owner/login" element={<Navigate to="/" replace />} />
+      <Route path="/" element={<StaffLoginPage />} />
+      <Route path="/pemilikUMKM-login" element={<OwnerLoginPage />} />
+      <Route path="/owner/login" element={<Navigate to="/pemilikUMKM-login" replace />} />
       <Route path="/owner/daftar" element={<OwnerRegisterPage />} />
+      <Route element={<StaffLayout />}>
+        <Route path="/staff" element={<Navigate to="/staff/dashboard" replace />} />
+        <Route path="/staff/dashboard" element={<StaffDashboardPage />} />
+        <Route path="/staff/pesanan" element={<StaffOrderListPage />} />
+        <Route path="/staff/pesanan/:id" element={<StaffOrderDetailPage />} />
+        <Route path="/staff/pesanan/:id/proses" element={<StaffProcessOrderPage />} />
+        <Route path="/staff/produk" element={<StaffPlaceholderPage />} />
+        <Route path="/staff/notifikasi" element={<StaffPlaceholderPage />} />
+        <Route path="/staff/profil" element={<StaffPlaceholderPage />} />
+      </Route>
       <Route element={<OwnerLayout />}>
         <Route path="/owner" element={<Navigate to="/owner/dashboard" replace />} />
         <Route path="/owner/dashboard" element={<OwnerDashboardPage />} />

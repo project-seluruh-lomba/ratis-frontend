@@ -1,4 +1,5 @@
 import { AuthError } from './auth'
+import { authApi } from './api/services'
 
 export type StaffStoreStatus = 'pending' | 'ditolak' | 'aktif' | 'nonaktif'
 
@@ -10,28 +11,12 @@ export type StaffSession = {
   storeName: string
   storeStatus: StaffStoreStatus
   loginAt: string
-}
-
-type StaffAccount = {
-  email: string
-  password: string
-  name: string
-  staffRole: string
-  storeName: string
-  storeStatus: StaffStoreStatus
+  token: string
+  userId: string
+  shopId: string
 }
 
 const SESSION_KEY = 'ratis.staff.session'
-
-// Akun contoh sementara. Nanti diganti autentikasi backend (/auth/login, role STAFF).
-const DEMO_STAFF_ACCOUNT: StaffAccount = {
-  email: 'tristan.kasir@warungmadura.id',
-  password: 'password',
-  name: 'Tristan',
-  staffRole: 'Kasir & Layanan Pesanan',
-  storeName: 'Warung Madura',
-  storeStatus: 'aktif',
-}
 
 function isStaffStoreStatus(value: unknown): value is StaffStoreStatus {
   return (
@@ -49,6 +34,8 @@ function parseSession(raw: string | null): StaffSession | null {
     const parsed = JSON.parse(raw) as Partial<StaffSession>
     if (typeof parsed.email !== 'string' || typeof parsed.name !== 'string') return null
     if (parsed.role !== 'STAFF') return null
+    if (typeof parsed.token !== 'string' || typeof parsed.userId !== 'string') return null
+    if (typeof parsed.shopId !== 'string') return null
 
     return {
       email: parsed.email,
@@ -58,6 +45,9 @@ function parseSession(raw: string | null): StaffSession | null {
       storeName: typeof parsed.storeName === 'string' ? parsed.storeName : 'Toko Anda',
       storeStatus: isStaffStoreStatus(parsed.storeStatus) ? parsed.storeStatus : 'aktif',
       loginAt: typeof parsed.loginAt === 'string' ? parsed.loginAt : new Date().toISOString(),
+      token: parsed.token,
+      userId: parsed.userId,
+      shopId: parsed.shopId,
     }
   } catch {
     return null
@@ -69,6 +59,10 @@ export function getStaffSession(): StaffSession | null {
     parseSession(localStorage.getItem(SESSION_KEY)) ||
     parseSession(sessionStorage.getItem(SESSION_KEY))
   )
+}
+
+export function getStaffToken(): string | null {
+  return getStaffSession()?.token ?? null
 }
 
 export function saveStaffSession(session: StaffSession, remember: boolean) {
@@ -88,29 +82,71 @@ type StaffLoginInput = {
 }
 
 export async function loginStaff({ email, password }: StaffLoginInput): Promise<StaffSession> {
-  await new Promise((resolve) => setTimeout(resolve, 900))
+  try {
+    const result = await authApi.login({ email: email.trim().toLowerCase(), password })
+    const user = result.user
+    if (user.role !== 'STAFF') {
+      throw new AuthError('forbidden', 'Akun ini bukan akun staf. Silakan masuk melalui portal yang sesuai.')
+    }
 
-  const normalizedEmail = email.trim().toLowerCase()
-  const account = DEMO_STAFF_ACCOUNT
+    const shop = (result as { shop?: { id: string; name: string; status: string } }).shop
+    if (!shop) {
+      throw new AuthError('forbidden', 'Akun staf belum terhubung ke toko. Hubungi pemilik toko.')
+    }
 
-  if (account.email !== normalizedEmail || account.password !== password) {
-    throw new AuthError('invalid-credentials', 'Email atau kata sandi staf tidak sesuai.')
+    return {
+      email: user.email,
+      name: user.name,
+      role: 'STAFF',
+      staffRole: typeof user.staffRole === 'string' && user.staffRole ? user.staffRole : 'Staf Toko',
+      storeName: shop.name,
+      storeStatus: isStaffStoreStatus(shop.status) ? shop.status : 'pending',
+      loginAt: new Date().toISOString(),
+      token: result.accessToken,
+      userId: user.id,
+      shopId: shop.id,
+    }
+  } catch (error: any) {
+    if (error instanceof AuthError) throw error
+    const status = error?.response?.status ?? error?.statusCode
+    const message =
+      error?.userMessage ||
+      error?.response?.data?.message ||
+      'Email atau kata sandi staf tidak sesuai.'
+    if (status === 401) throw new AuthError('invalid-credentials', message)
+    if (status === 403) {
+      const disabled = String(message).toLowerCase().includes('dinonaktifkan')
+      throw new AuthError(disabled ? 'account-disabled' : 'forbidden', message)
+    }
+    if (status === 429) throw new AuthError('rate-limited', message)
+    throw new AuthError('unknown', message)
   }
+}
 
-  if (account.storeStatus === 'nonaktif') {
-    throw new AuthError(
-      'account-disabled',
-      'Akun Anda dinonaktifkan. Hubungi pemilik toko untuk mengaktifkan kembali.',
-    )
-  }
+export async function refreshStaffSession(): Promise<StaffSession | null> {
+  const current = getStaffSession()
+  if (!current?.token) return null
 
-  return {
-    email: account.email,
-    name: account.name,
-    role: 'STAFF',
-    staffRole: account.staffRole,
-    storeName: account.storeName,
-    storeStatus: account.storeStatus,
-    loginAt: new Date().toISOString(),
+  try {
+    const me: any = await authApi.me()
+    const shop = me.shop
+    if (me.role !== 'STAFF') return current
+
+    const next: StaffSession = {
+      ...current,
+      email: typeof me.email === 'string' ? me.email : current.email,
+      name: typeof me.name === 'string' ? me.name : current.name,
+      staffRole:
+        typeof me.staffRole === 'string' && me.staffRole ? me.staffRole : current.staffRole,
+      storeName: shop?.name ?? current.storeName,
+      storeStatus: isStaffStoreStatus(shop?.status) ? shop.status : current.storeStatus,
+      userId: typeof me.id === 'string' ? me.id : current.userId,
+      shopId: typeof shop?.id === 'string' ? shop.id : current.shopId,
+    }
+    const remember = !!localStorage.getItem(SESSION_KEY)
+    saveStaffSession(next, remember)
+    return next
+  } catch {
+    return current
   }
 }

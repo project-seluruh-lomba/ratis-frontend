@@ -1,5 +1,9 @@
 ﻿export type AdminUser = { id: string; name: string; email: string; role: string; isActive?: boolean };
-export type LoginResponse = { accessToken: string; user: AdminUser };
+export type LoginResponse = {
+  accessToken: string;
+  user: AdminUser & { staffRole?: string | null };
+  shop?: { id: string; name: string; slug?: string; status: ShopStatus; statusReason?: string | null };
+};
 export type ShopStatus = 'pending' | 'aktif' | 'ditolak' | 'nonaktif';
 export type ShopOwner = { id: string; name: string; email: string; isActive?: boolean };
 export type ShopListItem = {
@@ -171,3 +175,204 @@ export type OwnerOrdersResponse = { data: any[]; meta?: { page: number; limit: n
 export type OwnerFinanceResponse = { data: any[]; meta?: { page: number; limit: number; total: number }; summary?: any };
 export type OwnerStaffResponse = { data: any[]; summary?: { total: number; active: number; quota: number } };
 export type OwnerReportsResponse = { data: any };
+
+export type StaffLoginResponse = {
+  accessToken: string;
+  user: { id: string; name: string; email: string; role: 'STAFF'; staffRole?: string | null };
+  shop: { id: string; name: string; slug: string; status: ShopStatus; statusReason?: string | null };
+};
+
+export type StaffStatusCounts = Record<OrderStatus | 'semua', number>;
+
+export type StaffOrderItem = {
+  id: string;
+  productId: string | null;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  subtotal: number;
+  note: string | null;
+};
+
+export type StaffOrder = {
+  id: string;
+  code: string;
+  createdAt: string;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  customerName: string;
+  customerPhone: string;
+  fulfillment: string;
+  address: string | null;
+  note: string | null;
+  items: StaffOrderItem[];
+  itemCount: number;
+  total: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  status: OrderStatus;
+  isNew: boolean;
+  cancelReason: string | null;
+};
+
+export type StaffOrderHistory = {
+  id: string;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  note: string | null;
+  changedBy: { id: string; name: string } | null;
+  createdAt: string;
+};
+
+export type StaffOrderDetail = StaffOrder & { statusHistory: StaffOrderHistory[] };
+
+export type StaffOrdersResponse = {
+  data: StaffOrder[];
+  meta: { page: number; limit: number; total: number };
+  summary: { statusCounts: StaffStatusCounts };
+};
+
+export type StaffProduct = {
+  id: string;
+  name: string;
+  sku: string;
+  category: string;
+  categoryId: string | null;
+  categorySlug: string | null;
+  price: number;
+  detail: string;
+  description: string | null;
+  stock: number;
+  stockUnit: string;
+  minStock: number;
+  sold: number;
+  soldUnit: string;
+  etalase: string;
+  isActive: boolean;
+  favorite: boolean;
+  seasonal: boolean;
+  stockStatus: 'habis' | 'menipis' | 'aman';
+  isLowStock: boolean;
+  isOutOfStock: boolean;
+  updatedAt: string;
+};
+
+export type StaffProductsResponse = {
+  data: StaffProduct[];
+  meta: { page: number; limit: number; total: number };
+};
+
+export type StaffCategory = { id: string; name: string; slug: string; isActive: boolean };
+
+export type StaffLowStockItem = {
+  id: string;
+  name: string;
+  category: string;
+  remaining: number;
+  minimum: number;
+  unit: string;
+  level: 'kritis' | 'hampir';
+  updatedAt: string;
+};
+
+export type StaffDashboardData = {
+  shop: StaffShop & { slug: string; statusReason: string | null };
+  summary: {
+    pendingOrders: number;
+    processingOrders: number;
+    needAction: number;
+    todayOrders: number;
+    completedTodayOrders: number;
+    lowStockCount: number;
+    unreadNotifications: number;
+    statusCounts: Record<OrderStatus, number>;
+    generatedAt: string;
+  };
+  recentOrders: StaffOrder[];
+  lowStockItems: StaffLowStockItem[];
+};
+
+export type StaffShop = {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  addressNote?: string | null;
+  nib?: string | null;
+  photoUrl?: string | null;
+  status: ShopStatus;
+  statusReason?: string | null;
+  verifiedAt?: string | null;
+  operationalHours?: any;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type StaffStockMovement = {
+  id: string;
+  type: string;
+  kind: 'stok_awal' | 'penjualan' | 'pembatalan' | 'penyesuaian';
+  delta: number;
+  quantityDelta: number;
+  stockBefore: number;
+  stockAfter: number;
+  reason: string;
+  note: string | null;
+  actor: { id: string; name: string } | null;
+  orderId: string | null;
+  orderCode: string | null;
+  createdAt: string;
+};
+
+export type StaffStockMovementsResponse = {
+  data: StaffStockMovement[];
+  meta: { page: number; limit: number; total: number };
+};
+
+export type StaffNotification = {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  data: { orderId?: string; orderCode?: string } | null;
+  isRead: boolean;
+  createdAt: string;
+  orderId: string | null;
+  orderCode: string | null;
+  to: string;
+};
+
+export type StaffNotificationsResponse = {
+  data: StaffNotification[];
+  meta: { page: number; limit: number; total: number };
+  summary: { unread: number };
+};
+
+export type StaffProfileResponse = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+    avatarColor: string | null;
+    role: 'STAFF';
+    staffRole: string | null;
+    staffShiftId: string | null;
+    staffWorkDays: string | null;
+    staffBranch: string | null;
+    staffLastActive: string | null;
+    isActive: boolean;
+    createdAt: string;
+  };
+  shop: {
+    id: string;
+    name: string;
+    slug: string;
+    status: ShopStatus;
+    statusReason: string | null;
+    createdAt: string;
+  };
+};

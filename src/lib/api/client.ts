@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { clearAdminSession, getAdminToken } from '../auth';
 import { clearOwnerSession, getOwnerToken } from '../owner-auth';
+import { clearStaffSession, getStaffToken } from '../staff-auth';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
@@ -9,9 +10,16 @@ export const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const path = window.location.pathname;
-  const ownerToken = getOwnerToken();
   const adminToken = getAdminToken();
-  const token = path.startsWith('/admin') ? adminToken : path.startsWith('/owner') || path === '/' ? ownerToken : adminToken || ownerToken;
+  const ownerToken = getOwnerToken();
+  const staffToken = getStaffToken();
+
+  let token = adminToken;
+  if (path.startsWith('/admin')) token = adminToken;
+  else if (path.startsWith('/staff') || path === '/') token = staffToken;
+  else if (path.startsWith('/owner') || path.startsWith('/pemilikUMKM')) token = ownerToken;
+  else token = adminToken || ownerToken || staffToken;
+
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -30,9 +38,12 @@ api.interceptors.response.use(
       if (path.startsWith('/admin')) {
         clearAdminSession();
         if (path !== '/admin/login') window.location.assign('/admin/login');
+      } else if (path.startsWith('/staff') || path === '/') {
+        clearStaffSession();
+        if (path !== '/') window.location.assign('/');
       } else {
         clearOwnerSession();
-        if (path !== '/' && path !== '/owner/login') window.location.assign('/');
+        if (path !== '/pemilikUMKM-login') window.location.assign('/pemilikUMKM-login');
       }
     }
     const message =

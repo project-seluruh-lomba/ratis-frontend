@@ -2,12 +2,14 @@ import { api } from './client';
 import type {
   AdminLogEntry, AdminOrderDetail, Category, DashboardData, LoginResponse, ManagedUser,
   Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, ShopDetail, ShopListItem, ShopStatus,
+  StaffCategory, StaffDashboardData, StaffNotificationsResponse, StaffOrderDetail, StaffOrdersResponse,
+  StaffProductsResponse, StaffProfileResponse, StaffShop, StaffStockMovementsResponse,
 } from './types';
 
 export const authApi = {
   login: (body: { email: string; password: string }) => api.post<LoginResponse>('/auth/login', body).then((r) => r.data),
-  ownerLogin: (body: { email: string; password: string }) => api.post<any>('/auth/owner/login', body).then((r) => r.data),
-  register: (body: any) => api.post<any>('/auth/register', body).then((r) => r.data),
+  ownerLogin: (body: { email: string; password: string }) => api.post<any>('/auth/login', body).then((r) => r.data),
+  register: (body: any) => api.post<any>('/auth/register-owner', body).then((r) => r.data),
   me: () => api.get<any>('/auth/me').then((r) => r.data),
 };
 
@@ -79,6 +81,29 @@ export const ownerApi = {
   resetStaffPassword: (id: string) => api.post<any>(`/owner/staff/${id}/reset-password`).then((r) => r.data),
 
   reports: (params?: any) => api.get<any>('/owner/reports', { params }).then((r) => r.data),
+};
+
+export const staffApi = {
+  dashboard: () => api.get<StaffDashboardData>('/staff/dashboard').then((r) => r.data),
+  shop: () => api.get<StaffShop>('/staff/shop').then((r) => r.data),
+  categories: () => api.get<StaffCategory[]>('/staff/categories').then((r) => r.data),
+  products: (params?: any) => api.get<StaffProductsResponse>('/staff/products', { params }).then((r) => r.data),
+  product: (id: string) => api.get<StaffProductsResponse['data'][number]>(`/staff/products/${id}`).then((r) => r.data),
+  stockMovements: (id: string, params?: any) =>
+    api.get<StaffStockMovementsResponse>(`/staff/products/${id}/stock-movements`, { params }).then((r) => r.data),
+  adjustStock: (id: string, body: { quantityDelta: number; reason: string; note?: string }) =>
+    api.post(`/staff/products/${id}/stock-adjustments`, body).then((r) => r.data),
+  orders: (params?: any) => api.get<StaffOrdersResponse>('/staff/orders', { params }).then((r) => r.data),
+  order: (id: string) => api.get<StaffOrderDetail>(`/staff/orders/${id}`).then((r) => r.data),
+  updateOrderStatus: (id: string, body: { status: string; reason?: string }) =>
+    api.patch<StaffOrderDetail>(`/staff/orders/${id}/status`, body).then((r) => r.data),
+  notifications: (params?: any) =>
+    api.get<StaffNotificationsResponse>('/staff/notifications', { params }).then((r) => r.data),
+  markNotificationRead: (id: string) => api.patch(`/staff/notifications/${id}/read`).then((r) => r.data),
+  markAllNotificationsRead: () => api.patch<{ updated: number }>('/staff/notifications/read-all').then((r) => r.data),
+  profile: () => api.get<StaffProfileResponse>('/staff/profile').then((r) => r.data),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    api.patch<{ message: string }>('/staff/profile/password', body).then((r) => r.data),
 };
 
 export type { AdminLogEntry };

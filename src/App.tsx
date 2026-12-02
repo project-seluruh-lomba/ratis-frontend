@@ -34,10 +34,12 @@ import OwnerLayout from './components/owner/OwnerLayout'
 import StaffLayout from './components/staff/StaffLayout'
 import StaffLoginPage from './pages/staff/StaffLoginPage'
 import StaffDashboardPage from './pages/staff/StaffDashboardPage'
-import StaffPlaceholderPage from './pages/staff/StaffPlaceholderPage'
+import StaffNotificationsPage from './pages/staff/StaffNotificationsPage'
 import StaffOrderListPage from './pages/staff/StaffOrderListPage'
 import StaffOrderDetailPage from './pages/staff/StaffOrderDetailPage'
 import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
+import StaffProductsPage from './pages/staff/StaffProductsPage'
+import StaffProfilePage from './pages/staff/StaffProfilePage'
 
 export default function App() {
   return (
@@ -52,9 +54,9 @@ export default function App() {
         <Route path="/staff/pesanan" element={<StaffOrderListPage />} />
         <Route path="/staff/pesanan/:id" element={<StaffOrderDetailPage />} />
         <Route path="/staff/pesanan/:id/proses" element={<StaffProcessOrderPage />} />
-        <Route path="/staff/produk" element={<StaffPlaceholderPage />} />
-        <Route path="/staff/notifikasi" element={<StaffPlaceholderPage />} />
-        <Route path="/staff/profil" element={<StaffPlaceholderPage />} />
+        <Route path="/staff/produk" element={<StaffProductsPage />} />
+        <Route path="/staff/notifikasi" element={<StaffNotificationsPage />} />
+        <Route path="/staff/profil" element={<StaffProfilePage />} />
       </Route>
       <Route element={<OwnerLayout />}>
         <Route path="/owner" element={<Navigate to="/owner/dashboard" replace />} />

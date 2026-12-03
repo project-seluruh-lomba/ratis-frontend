@@ -24,7 +24,7 @@ import {
 import StaffCancelOrderModal from '../../components/staff/StaffCancelOrderModal'
 import { staffApi } from '../../lib/api/services'
 import type { OrderStatus, StaffOrderDetail, StaffOrderHistory } from '../../lib/api/types'
-import { getStaffSession } from '../../lib/staff-auth'
+import { getStaffCode, getStaffSession } from '../../lib/staff-auth'
 
 type ToastState = {
   message: string
@@ -691,13 +691,15 @@ export default function StaffOrderDetailPage() {
             code: order.code,
             customer: order.customerName,
             serviceType: serviceLabel(order),
-            spot: order.address || order.fulfillment,
+            spot: order.address || session.storeName,
             paymentMethod: order.paymentMethod,
+            paymentStatus: order.paymentStatus,
             total: order.total,
             items: order.items.map((item) => ({ qty: item.qty, name: item.name })),
           }}
           staffName={session.name}
-          staffCode={session.staffRole}
+          staffCode={getStaffCode(session)}
+          staffRole={session.staffRole}
           onClose={() => setCancelOpen(false)}
           onConfirm={(reason) => void confirmCancel(reason)}
         />

@@ -229,7 +229,11 @@ export type StaffOrderDetail = StaffOrder & { statusHistory: StaffOrderHistory[]
 export type StaffOrdersResponse = {
   data: StaffOrder[];
   meta: { page: number; limit: number; total: number };
-  summary: { statusCounts: StaffStatusCounts };
+  summary: {
+    statusCounts: StaffStatusCounts;
+    averagePrepMinutes?: number | null;
+    generatedAt?: string;
+  };
 };
 
 export type StaffProduct = {
@@ -257,9 +261,20 @@ export type StaffProduct = {
   updatedAt: string;
 };
 
+export type StaffProductSummary = {
+  totalProducts: number;
+  totalActive: number;
+  lowStock: number;
+  outOfStock: number;
+  safeStock: number;
+  adjustmentsToday: number;
+  generatedAt: string;
+};
+
 export type StaffProductsResponse = {
   data: StaffProduct[];
   meta: { page: number; limit: number; total: number };
+  summary: StaffProductSummary;
 };
 
 export type StaffCategory = { id: string; name: string; slug: string; isActive: boolean };

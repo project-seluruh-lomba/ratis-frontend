@@ -39,6 +39,7 @@ import StaffOrderListPage from './pages/staff/StaffOrderListPage'
 import StaffOrderDetailPage from './pages/staff/StaffOrderDetailPage'
 import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
 import StaffProductsPage from './pages/staff/StaffProductsPage'
+import StaffProductDetailPage from './pages/staff/StaffProductDetailPage'
 import StaffProfilePage from './pages/staff/StaffProfilePage'
 
 export default function App() {
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/staff/pesanan/:id" element={<StaffOrderDetailPage />} />
         <Route path="/staff/pesanan/:id/proses" element={<StaffProcessOrderPage />} />
         <Route path="/staff/produk" element={<StaffProductsPage />} />
+        <Route path="/staff/produk/:id" element={<StaffProductDetailPage />} />
         <Route path="/staff/notifikasi" element={<StaffNotificationsPage />} />
         <Route path="/staff/profil" element={<StaffProfilePage />} />
       </Route>

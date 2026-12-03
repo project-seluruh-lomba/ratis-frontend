@@ -156,7 +156,7 @@ function SidebarContent({
               <>
                 <Icon className="size-[18px] shrink-0" />
                 <span className="truncate">{label}</span>
-                {badge && (
+                {badge > 0 && (
                   <span
                     className={`ml-auto flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                       isActive
@@ -258,9 +258,8 @@ export default function StaffLayout() {
   const isProcessPage = location.pathname.endsWith('/proses')
   const isOrderDetailPage =
     activeSegment === 'pesanan' && location.pathname !== '/staff/pesanan' && !isProcessPage
-  const pageTitle = isProcessPage
-    ? 'Proses Pesanan'
-    : isOrderDetailPage
+  const pageTitle =
+    isProcessPage || isOrderDetailPage
       ? 'Detail Pesanan'
       : pageTitles[activeSegment] ?? 'Dashboard'
   const showDashboardCrumb = activeSegment !== 'dashboard' && activeSegment !== 'pesanan'

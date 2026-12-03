@@ -65,6 +65,10 @@ export function getStaffToken(): string | null {
   return getStaffSession()?.token ?? null
 }
 
+export function getStaffCode(session: StaffSession): string {
+  return `STF-${session.userId.slice(-4).toUpperCase()}`
+}
+
 export function saveStaffSession(session: StaffSession, remember: boolean) {
   clearStaffSession()
   const storage = remember ? localStorage : sessionStorage

@@ -1,7 +1,7 @@
 import { api } from './client';
 import type {
   AdminLogEntry, AdminOrderDetail, Category, DashboardData, LoginResponse, ManagedUser,
-  Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, ShopDetail, ShopListItem, ShopStatus,
+  Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, PublicShop, PublicShopDetail, ShopDetail, ShopListItem, ShopStatus,
   StaffCategory, StaffDashboardData, StaffNotificationsResponse, StaffOrderDetail, StaffOrdersResponse,
   StaffProductsResponse, StaffProfileResponse, StaffShop, StaffStockMovementsResponse,
 } from './types';
@@ -10,7 +10,18 @@ export const authApi = {
   login: (body: { email: string; password: string }) => api.post<LoginResponse>('/auth/login', body).then((r) => r.data),
   ownerLogin: (body: { email: string; password: string }) => api.post<any>('/auth/login', body).then((r) => r.data),
   register: (body: any) => api.post<any>('/auth/register-owner', body).then((r) => r.data),
+  registerCustomer: (body: { name: string; email: string; phone: string; password: string; confirmPassword: string }) =>
+    api.post<any>('/auth/register-customer', body).then((r) => r.data),
+  forgotPassword: (body: { email: string }) => api.post<any>('/auth/forgot-password', body).then((r) => r.data),
+  googleLogin: (body: { idToken: string }) => api.post<any>('/auth/google', body).then((r) => r.data),
   me: () => api.get<any>('/auth/me').then((r) => r.data),
+  updateMe: (body: { name?: string; phone?: string }) => api.patch<any>('/auth/me', body).then((r) => r.data),
+};
+
+export const publicShopsApi = {
+  list: (params: { q?: string; page?: number; limit?: number }) =>
+    api.get<Paginated<PublicShop>>('/public/shops', { params }).then((r) => r.data),
+  detail: (slug: string) => api.get<PublicShopDetail>(`/public/shops/${slug}`).then((r) => r.data),
 };
 
 export const shopsApi = {
@@ -32,6 +43,18 @@ export const categoriesApi = {
 
 export const dashboardApi = {
   get: (range: 7 | 30) => api.get<DashboardData>('/admin/dashboard', { params: { range } }).then((r) => r.data),
+};
+
+export const customerOrdersApi = {
+  create: (body: {
+    shopSlug: string
+    items: Array<{ productId: string; quantity: number }>
+    fulfillment?: 'ambil' | 'antar'
+    address?: string
+    note?: string
+    paymentMethod?: string
+  }) => api.post<any>('/orders', body).then((r) => r.data),
+  getMine: (id: string) => api.get<any>(`/orders/me/${id}`).then((r) => r.data),
 };
 
 export const ordersApi = {

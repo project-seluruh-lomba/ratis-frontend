@@ -41,11 +41,33 @@ import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
 import StaffProductsPage from './pages/staff/StaffProductsPage'
 import StaffProductDetailPage from './pages/staff/StaffProductDetailPage'
 import StaffProfilePage from './pages/staff/StaffProfilePage'
+import CustomerLoginPage from './pages/customer/CustomerLoginPage'
+import CustomerRegisterPage from './pages/customer/CustomerRegisterPage'
+import CustomerForgotPasswordPage from './pages/customer/CustomerForgotPasswordPage'
+import CustomerHomePage from './pages/customer/CustomerHomePage'
+import CustomerStorePage from './pages/customer/CustomerStorePage'
+import CustomerProductDetailPage from './pages/customer/CustomerProductDetailPage'
+import CustomerCartPage from './pages/customer/CustomerCartPage'
+import CustomerCheckoutPage from './pages/customer/CustomerCheckoutPage'
+import CustomerOrderConfirmationPage from './pages/customer/CustomerOrderConfirmationPage'
+import CustomerProfilePage from './pages/customer/CustomerProfilePage'
+import CustomerProfileEditPage from './pages/customer/CustomerProfileEditPage'
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<StaffLoginPage />} />
+      <Route path="/" element={<CustomerHomePage />} />
+      <Route path="/masuk" element={<CustomerLoginPage />} />
+      <Route path="/daftar" element={<CustomerRegisterPage />} />
+      <Route path="/lupa-password" element={<CustomerForgotPasswordPage />} />
+      <Route path="/toko/:slug" element={<CustomerStorePage />} />
+      <Route path="/toko/:slug/produk/:id" element={<CustomerProductDetailPage />} />
+      <Route path="/keranjang" element={<CustomerCartPage />} />
+      <Route path="/pelanggan/checkout/:shopSlug" element={<CustomerCheckoutPage />} />
+      <Route path="/pelanggan/pesanan/:id/konfirmasi" element={<CustomerOrderConfirmationPage />} />
+      <Route path="/pelanggan/profil" element={<CustomerProfilePage />} />
+      <Route path="/pelanggan/profil/ubah" element={<CustomerProfileEditPage />} />
+      <Route path="/staff/login" element={<StaffLoginPage />} />
       <Route path="/pemilikUMKM-login" element={<OwnerLoginPage />} />
       <Route path="/owner/login" element={<Navigate to="/pemilikUMKM-login" replace />} />
       <Route path="/owner/daftar" element={<OwnerRegisterPage />} />

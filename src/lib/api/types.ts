@@ -34,6 +34,40 @@ export type DashboardData = {
   topShops: { shopId: string; name: string; slug: string; ownerName: string; omzet: number; completedOrders: number }[];
 };
 export type Paginated<T> = { data: T[]; meta: { page: number; limit: number; total: number } };
+
+export type PublicShop = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  photoUrl: string | null;
+  productCount: number;
+};
+
+export type PublicShopProduct = {
+  id: string;
+  name: string;
+  description?: string | null;
+  price: number;
+  stock: number;
+  category?: { id: string; name: string; slug: string } | null;
+  imageUrl?: string | null;
+  originalPrice?: number | null;
+  discountPercent?: number | null;
+  minStock?: number | null;
+  stockUnit?: string | null;
+};
+
+export type PublicShopDetail = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  address?: string | null;
+  photoUrl?: string | null;
+  phone?: string | null;
+  products: PublicShopProduct[];
+};
 export type OrderStatus = 'pending' | 'diproses' | 'selesai' | 'dibatalkan';
 
 export type AdminOrderListItem = {

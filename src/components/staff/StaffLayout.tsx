@@ -90,7 +90,7 @@ function SidebarContent({
 
   function handleLogout() {
     clearStaffSession()
-    navigate('/', { replace: true })
+    navigate('/staff/login', { replace: true })
   }
 
   return (
@@ -249,7 +249,7 @@ export default function StaffLayout() {
   }, [session, loadCounts])
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/staff/login" replace />
   }
 
   const statusMeta = storeStatusMeta[session.storeStatus]

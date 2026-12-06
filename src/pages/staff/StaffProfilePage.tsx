@@ -95,7 +95,7 @@ export default function StaffProfilePage() {
 
   function handleLogout() {
     clearStaffSession()
-    navigate('/', { replace: true })
+    navigate('/staff/login', { replace: true })
   }
 
   async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {

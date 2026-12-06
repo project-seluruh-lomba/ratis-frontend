@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import { clearAdminSession, getAdminToken } from '../auth';
 import { clearOwnerSession, getOwnerToken } from '../owner-auth';
 import { clearStaffSession, getStaffToken } from '../staff-auth';
+import { clearCustomerSession, getCustomerToken } from '../customer-auth';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
@@ -13,12 +14,14 @@ api.interceptors.request.use((config) => {
   const adminToken = getAdminToken();
   const ownerToken = getOwnerToken();
   const staffToken = getStaffToken();
+  const customerToken = getCustomerToken();
 
   let token = adminToken;
   if (path.startsWith('/admin')) token = adminToken;
-  else if (path.startsWith('/staff') || path === '/') token = staffToken;
+  else if (path.startsWith('/staff')) token = staffToken;
   else if (path.startsWith('/owner') || path.startsWith('/pemilikUMKM')) token = ownerToken;
-  else token = adminToken || ownerToken || staffToken;
+  else if (path.startsWith('/pelanggan')) token = customerToken;
+  else token = adminToken || ownerToken || staffToken || customerToken;
 
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
@@ -35,15 +38,22 @@ api.interceptors.response.use(
     const status = error.response?.status;
     if (status === 401) {
       const path = window.location.pathname;
-      if (path.startsWith('/admin')) {
-        clearAdminSession();
-        if (path !== '/admin/login') window.location.assign('/admin/login');
-      } else if (path.startsWith('/staff') || path === '/') {
-        clearStaffSession();
-        if (path !== '/') window.location.assign('/');
-      } else {
-        clearOwnerSession();
-        if (path !== '/pemilikUMKM-login') window.location.assign('/pemilikUMKM-login');
+      const url = error.config?.url ?? '';
+      const isLoginRequest = url.includes('/auth/login');
+      if (!isLoginRequest) {
+        if (path.startsWith('/admin')) {
+          clearAdminSession();
+          if (path !== '/admin/login') window.location.assign('/admin/login');
+        } else if (path.startsWith('/staff')) {
+          clearStaffSession();
+          if (path !== '/staff/login') window.location.assign('/staff/login');
+        } else if (path.startsWith('/pelanggan')) {
+          clearCustomerSession();
+          if (path !== '/masuk' && path !== '/') window.location.assign(`/masuk?next=${encodeURIComponent(path)}`);
+        } else {
+          clearOwnerSession();
+          if (path !== '/pemilikUMKM-login') window.location.assign('/pemilikUMKM-login');
+        }
       }
     }
     const message =

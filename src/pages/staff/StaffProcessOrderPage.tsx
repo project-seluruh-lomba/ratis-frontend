@@ -370,7 +370,7 @@ export default function StaffProcessOrderPage() {
   }, [toast])
 
   if (!session) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/staff/login" replace />
   }
 
   const readOnly = session.storeStatus !== 'aktif'

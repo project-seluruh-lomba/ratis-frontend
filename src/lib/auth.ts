@@ -17,6 +17,7 @@ export type AuthErrorCode =
   | 'forbidden'
   | 'rate-limited'
   | 'email-taken'
+  | 'validation'
   | 'network'
   | 'unknown'
 

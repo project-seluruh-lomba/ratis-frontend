@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
-  AdminLogEntry, AdminOrderDetail, Category, DashboardData, LoginResponse, ManagedUser,
+  AdminLogEntry, AdminOrderDetail, Category, ChatMessage, CustomerChatConversation, CustomerChatMessages,
+  DashboardData, LoginResponse, ManagedUser, OwnerChatConversation, OwnerChatMessages,
   Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, PublicShop, PublicShopDetail, ShopDetail, ShopListItem, ShopStatus,
   StaffCategory, StaffDashboardData, StaffNotificationsResponse, StaffOrderDetail, StaffOrdersResponse,
   StaffProductsResponse, StaffProfileResponse, StaffShop, StaffStockMovementsResponse,
@@ -43,6 +44,17 @@ export const categoriesApi = {
 
 export const dashboardApi = {
   get: (range: 7 | 30) => api.get<DashboardData>('/admin/dashboard', { params: { range } }).then((r) => r.data),
+};
+
+export const customerChatApi = {
+  conversations: () =>
+    api.get<CustomerChatConversation[]>('/customer/chat/conversations').then((r) => r.data),
+  start: (shopSlug: string) =>
+    api.post<CustomerChatConversation>(`/customer/chat/shops/${shopSlug}/conversation`).then((r) => r.data),
+  messages: (conversationId: string) =>
+    api.get<CustomerChatMessages>(`/customer/chat/conversations/${conversationId}/messages`).then((r) => r.data),
+  send: (conversationId: string, body: string) =>
+    api.post<ChatMessage>(`/customer/chat/conversations/${conversationId}/messages`, { body }).then((r) => r.data),
 };
 
 export const customerOrdersApi = {
@@ -104,6 +116,13 @@ export const ownerApi = {
   resetStaffPassword: (id: string) => api.post<any>(`/owner/staff/${id}/reset-password`).then((r) => r.data),
 
   reports: (params?: any) => api.get<any>('/owner/reports', { params }).then((r) => r.data),
+
+  chatConversations: () =>
+    api.get<OwnerChatConversation[]>('/owner/chat/conversations').then((r) => r.data),
+  chatMessages: (conversationId: string) =>
+    api.get<OwnerChatMessages>(`/owner/chat/conversations/${conversationId}/messages`).then((r) => r.data),
+  sendChatMessage: (conversationId: string, body: string) =>
+    api.post<ChatMessage>(`/owner/chat/conversations/${conversationId}/messages`, { body }).then((r) => r.data),
 };
 
 export const staffApi = {

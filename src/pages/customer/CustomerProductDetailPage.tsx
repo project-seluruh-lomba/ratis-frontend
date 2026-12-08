@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CheckCircle2,
   Info,
+  MessageCircle,
   Minus,
   Package,
   Plus,
@@ -185,6 +186,18 @@ export default function CustomerProductDetailPage() {
     if (!shop || !product || !canOrder) return
     addCurrentToCart(qty)
     const target = `/pelanggan/checkout/${shop.slug}`
+    if (!session) {
+      navigate(`/masuk?next=${encodeURIComponent(target)}`)
+      return
+    }
+    navigate(target)
+  }
+
+  function handleChat() {
+    if (!shop) return
+    const params = new URLSearchParams({ toko: shop.slug })
+    if (product) params.set('produk', product.id)
+    const target = `/pelanggan/chat?${params.toString()}`
     if (!session) {
       navigate(`/masuk?next=${encodeURIComponent(target)}`)
       return
@@ -414,12 +427,16 @@ export default function CustomerProductDetailPage() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <button type="button" onClick={handleChat} className={`${secondaryBtn} w-full`}>
+                      <MessageCircle className="size-4" aria-hidden="true" />
+                      Chat
+                    </button>
                     <button type="button" onClick={handleAddToCart} disabled={!canOrder} className={`${primaryBtn} w-full`}>
                       <ShoppingCart className="size-4" aria-hidden="true" />
                       Tambah ke keranjang
                     </button>
-                    <button type="button" onClick={handleOrderNow} disabled={!canOrder} className={`${secondaryBtn} w-full`}>
+                    <button type="button" onClick={handleOrderNow} disabled={!canOrder} className={`${secondaryBtn} w-full sm:col-span-2 lg:col-span-1`}>
                       <ArrowRight className="size-4" aria-hidden="true" />
                       Pesan sekarang
                     </button>
@@ -529,6 +546,13 @@ function PageShell({ children, cartCount }: { children: React.ReactNode; cartCou
               <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-green-700 px-1 text-xs font-semibold tabular-nums text-white">
                 {count > 0 ? (count > 99 ? '99+' : count) : 0}
               </span>
+            </Link>
+            <Link
+              to="/pelanggan/chat"
+              aria-label="Buka chat dengan penjual"
+              className="inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <MessageCircle className="size-5" aria-hidden="true" />
             </Link>
             <NotificationBell />
             {session ? (

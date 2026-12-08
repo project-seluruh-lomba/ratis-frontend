@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   Search,
   ShoppingBag,
@@ -38,6 +39,7 @@ import { ownerApi } from '../../lib/api/services'
 const navigation = [
   { label: 'Dashboard', to: '/owner/dashboard', icon: LayoutDashboard, end: true },
   { label: 'Pesanan', to: '/owner/pesanan', icon: ShoppingBag, badge: '3 Baru' },
+  { label: 'Pesan', to: '/owner/pesan', icon: MessageCircle },
   { label: 'Produk & Stok', to: '/owner/produk', icon: Package },
   { label: 'Keuangan', to: '/owner/keuangan', icon: Wallet },
   { label: 'Staf Toko', to: '/owner/kelola-staf', icon: Users },
@@ -53,6 +55,7 @@ const pageTitles: Record<string, string> = {
   dashboard: 'Ringkasan Toko',
   pratinjau: 'Pratinjau Storefront Toko',
   pesanan: 'Pesanan',
+  pesan: 'Pesan Pelanggan',
   produk: 'Produk & Stok',
   keuangan: 'Keuangan',
   staf: 'Staf Toko',
@@ -85,10 +88,12 @@ function formatDate() {
 
 function SidebarContent({
   session,
+  chatUnread,
   onNavigate,
   drawer = false,
 }: {
   session: OwnerSession
+  chatUnread: number
   onNavigate?: () => void
   drawer?: boolean
 }) {
@@ -137,30 +142,36 @@ function SidebarContent({
 
       <nav className="flex-1 overflow-y-auto px-3 py-4">
         <ul className="space-y-1">
-          {navigation.map(({ label, to, icon: Icon, badge, end }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                end={end}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition ${
-                    isActive
-                      ? 'bg-[#d8f5ec] font-semibold text-primary'
-                      : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-ink'
-                  }`
-                }
-              >
-                <Icon className="size-[18px] shrink-0" />
-                <span className="flex-1 truncate">{label}</span>
-                {badge ? (
-                  <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
-                    {badge}
-                  </span>
-                ) : null}
-              </NavLink>
-            </li>
-          ))}
+          {navigation.map(({ label, to, icon: Icon, badge, end }) => {
+            const itemBadge =
+              to === '/owner/pesan' && chatUnread > 0
+                ? String(chatUnread)
+                : badge
+            return (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  end={end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition ${
+                      isActive
+                        ? 'bg-[#d8f5ec] font-semibold text-primary'
+                        : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-ink'
+                    }`
+                  }
+                >
+                  <Icon className="size-[18px] shrink-0" />
+                  <span className="flex-1 truncate">{label}</span>
+                  {itemBadge ? (
+                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
+                      {itemBadge}
+                    </span>
+                  ) : null}
+                </NavLink>
+              </li>
+            )
+          })}
         </ul>
 
         <div className="my-3 border-t border-line" />
@@ -267,6 +278,7 @@ export default function OwnerLayout() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [notifications, setNotifications] = useState(ownerNotifications)
+  const [chatUnread, setChatUnread] = useState(0)
 
   useEffect(() => {
     let mounted = true
@@ -276,7 +288,15 @@ export default function OwnerLayout() {
       const list = Array.isArray(data?.notifications) ? data.notifications : []
       if (mounted) setNotifications(list)
     }).catch(() => undefined)
-    return () => { mounted = false }
+    const loadChatUnread = () => {
+      ownerApi.chatConversations().then((list) => {
+        const total = (Array.isArray(list) ? list : []).reduce((sum, conversation) => sum + conversation.unreadCount, 0)
+        if (mounted) setChatUnread(total)
+      }).catch(() => undefined)
+    }
+    loadChatUnread()
+    const chatTimer = setInterval(loadChatUnread, 30000)
+    return () => { mounted = false; clearInterval(chatTimer) }
   }, [location.pathname])
 
   if (!session) {
@@ -304,7 +324,7 @@ export default function OwnerLayout() {
   return (
     <div className="min-h-screen bg-[#f6f8fc]">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-r border-line bg-white lg:flex">
-        <SidebarContent session={session} />
+        <SidebarContent session={session} chatUnread={chatUnread} />
       </aside>
 
       <div className="lg:pl-[264px]">
@@ -522,6 +542,7 @@ export default function OwnerLayout() {
             </button>
             <SidebarContent
               session={session}
+              chatUnread={chatUnread}
               onNavigate={() => setDrawerOpen(false)}
               drawer
             />

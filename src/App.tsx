@@ -17,6 +17,7 @@ import OwnerFinancePage from './pages/owner/OwnerFinancePage'
 import OwnerLoginPage from './pages/owner/OwnerLoginPage'
 import OwnerOrderDetailPage from './pages/owner/OwnerOrderDetailPage'
 import OwnerOrderListPage from './pages/owner/OwnerOrderListPage'
+import OwnerChatPage from './pages/owner/OwnerChatPage'
 import OwnerPosPage from './pages/owner/OwnerPosPage'
 import OwnerPlaceholderPage from './pages/owner/OwnerPlaceholderPage'
 import OwnerProductDetailPage from './pages/owner/OwnerProductDetailPage'
@@ -47,6 +48,7 @@ import CustomerForgotPasswordPage from './pages/customer/CustomerForgotPasswordP
 import CustomerHomePage from './pages/customer/CustomerHomePage'
 import CustomerStorePage from './pages/customer/CustomerStorePage'
 import CustomerProductDetailPage from './pages/customer/CustomerProductDetailPage'
+import CustomerChatPage from './pages/customer/CustomerChatPage'
 import CustomerCartPage from './pages/customer/CustomerCartPage'
 import CustomerCheckoutPage from './pages/customer/CustomerCheckoutPage'
 import CustomerOrderConfirmationPage from './pages/customer/CustomerOrderConfirmationPage'
@@ -62,6 +64,7 @@ export default function App() {
       <Route path="/lupa-password" element={<CustomerForgotPasswordPage />} />
       <Route path="/toko/:slug" element={<CustomerStorePage />} />
       <Route path="/toko/:slug/produk/:id" element={<CustomerProductDetailPage />} />
+      <Route path="/pelanggan/chat" element={<CustomerChatPage />} />
       <Route path="/keranjang" element={<CustomerCartPage />} />
       <Route path="/pelanggan/checkout/:shopSlug" element={<CustomerCheckoutPage />} />
       <Route path="/pelanggan/pesanan/:id/konfirmasi" element={<CustomerOrderConfirmationPage />} />
@@ -86,6 +89,7 @@ export default function App() {
         <Route path="/owner" element={<Navigate to="/owner/dashboard" replace />} />
         <Route path="/owner/dashboard" element={<OwnerDashboardPage />} />
         <Route path="/owner/pesanan" element={<OwnerOrderListPage />} />
+        <Route path="/owner/pesan" element={<OwnerChatPage />} />
         <Route path="/owner/pesanan/baru" element={<OwnerPosPage />} />
         <Route path="/owner/pesanan/:id" element={<OwnerOrderDetailPage />} />
         <Route path="/owner/keuangan" element={<OwnerFinancePage />} />

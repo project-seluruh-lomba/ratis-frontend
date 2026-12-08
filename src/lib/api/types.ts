@@ -68,6 +68,58 @@ export type PublicShopDetail = {
   phone?: string | null;
   products: PublicShopProduct[];
 };
+
+export type ChatLastMessage = {
+  id: string;
+  body: string;
+  senderId: string;
+  createdAt: string;
+};
+
+export type ChatMessage = ChatLastMessage & { conversationId: string };
+
+export type ChatShopRef = {
+  id: string;
+  name: string;
+  slug: string;
+  photoUrl: string | null;
+  address?: string | null;
+  status?: ShopStatus;
+};
+
+export type ChatUserRef = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+};
+
+export type CustomerChatConversation = {
+  id: string;
+  shop: ChatShopRef;
+  lastMessage: ChatLastMessage | null;
+  unreadCount: number;
+  lastMessageAt: string;
+};
+
+export type OwnerChatConversation = {
+  id: string;
+  customer: ChatUserRef;
+  lastMessage: ChatLastMessage | null;
+  unreadCount: number;
+  lastMessageAt: string;
+};
+
+export type CustomerChatMessages = {
+  conversation: { id: string; shop: ChatShopRef };
+  messages: ChatMessage[];
+};
+
+export type OwnerChatMessages = {
+  conversation: { id: string; customer: ChatUserRef; shop: ChatShopRef };
+  messages: ChatMessage[];
+};
+
 export type OrderStatus = 'pending' | 'diproses' | 'selesai' | 'dibatalkan';
 
 export type AdminOrderListItem = {

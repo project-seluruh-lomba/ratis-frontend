@@ -366,13 +366,6 @@ export default function CustomerLoginPage() {
           </section>
         </div>
       </main>
-
-      <footer className="mt-auto border-t border-line bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-2 px-5 py-4 text-xs text-muted sm:flex-row sm:items-center md:px-8">
-          <span>Ratis — Platform UMKM Indonesia</span>
-          <span>Halaman Masuk Bersama</span>
-        </div>
-      </footer>
     </div>
   )
 }

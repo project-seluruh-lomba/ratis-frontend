@@ -1,583 +1,392 @@
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
-  AlertCircle,
   ArrowRight,
-  ArrowUpDown,
-  CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  LogIn,
-  Package,
-  Percent,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  ShoppingCart,
-  Sparkles,
-  Store,
-  Tag,
-  UserPlus,
-} from 'lucide-react'
-import { publicShopsApi } from '../../lib/api/services'
-import type { PublicShop, PublicShopProduct } from '../../lib/api/types'
-import { getCustomerSession } from '../../lib/customer-auth'
-import { getCartItemCount } from '../../lib/cart'
-import { computeProductPricing } from '../../lib/pricing'
-import CustomerFooter from '../../components/customer/CustomerFooter'
-import NotificationBell from '../../components/customer/NotificationBell'
-import CustomerProfileBox from '../../components/customer/CustomerProfileBox'
+  Banknote,
+  Clock3,
+  Landmark,
+  MessageCircle,
+  PackageCheck,
+  QrCode,
+  ShieldCheck,
+  Star,
+  Zap,
+} from 'lucide-react';
+import CustomerShell from '../../components/customer/CustomerShell';
+import { CategoryIcon3D, ImageSlideshow, ProductCard, SectionHeader, ShopCard, getFlashSale } from '../../components/customer/ui';
+import { publicStorefrontApi } from '../../lib/api/services';
+import {
+  fetchAllPublicProducts,
+  mapPublicCategories,
+  mapPublicShop,
+} from '../../lib/customer/public-catalog';
 
-const PAGE_SIZE = 6
-const SEARCH_DEBOUNCE_MS = 400
-const PLACEHOLDER_SHOP = '/placeholder-shop.svg'
-const PLACEHOLDER_PRODUCT = '/placeholder-product.svg'
+/**
+ * Countdown Flash Sale: menuju batas akhir produk Flash Sale yang paling
+ * cepat berakhir (`flashSaleEndsAt` dari server) bila ada; bila semua
+ * produk tanpa batas waktu, menuju akhir hari (23:59:59 waktu perangkat).
+ */
+function FlashSaleCountdown({ endsAt }: { endsAt?: string }) {
+  const [now, setNow] = useState(() => new Date());
 
-const DUMMY_SHOPS: PublicShop[] = [
-  { id: 'dummy-1', name: 'Kopi Nusantara', slug: 'kopi-nusantara', description: 'Kopi susu gula aren dan biji sangrai lokal dari petani Nusantara.', photoUrl: null, productCount: 18 },
-  { id: 'dummy-2', name: 'Dapur Sari', slug: 'dapur-sari', description: 'Jajanan pasar rumahan, kue basah, dan lauk siap santap harian.', photoUrl: null, productCount: 24 },
-  { id: 'dummy-3', name: 'Roti Hangat', slug: 'roti-hangat', description: 'Roti susu tawar lembut dan aneka roti manis panggang segar setiap pagi.', photoUrl: null, productCount: 15 },
-  { id: 'dummy-4', name: 'Batik Lestari', slug: 'batik-lestari', description: 'Kain batik tulis katun halus dan busana kerja karya pengrajin Solo.', photoUrl: null, productCount: 12 },
-  { id: 'dummy-5', name: 'Jamu Sehat', slug: 'jamu-sehat', description: 'Kunyit asam, beras kencur, dan minuman rempah segar tanpa pengawet.', photoUrl: null, productCount: 9 },
-  { id: 'dummy-6', name: 'Anyaman Karya', slug: 'anyaman-karya', description: 'Keranjang rotan, wadah bambu, dan perlengkapan rumah buatan pengrajin lokal.', photoUrl: null, productCount: 14 },
-]
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
-type SortKey = 'terbaru' | 'terdekat' | 'termurah'
-
-const SORT_OPTIONS: Array<{ value: SortKey; label: string; disabled?: boolean }> = [
-  { value: 'terbaru', label: 'Terbaru' },
-  { value: 'terdekat', label: 'Terdekat', disabled: true },
-  { value: 'termurah', label: 'Termurah', disabled: true },
-]
-
-function apiOrigin(): string {
-  const base = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
-  return base.replace(/\/api\/?$/, '')
-}
-
-function resolveImageUrl(url: string | null | undefined, placeholder: string): string {
-  if (!url) return placeholder
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/') || url.startsWith('data:')) return url
-  return `${apiOrigin()}/uploads/${url}`.replace(/([^:]\/)\/+/g, '$1')
-}
-
-function formatRupiah(value: number): string {
-  return `Rp${value.toLocaleString('id-ID')}`
-}
-
-function onImageError(event: React.SyntheticEvent<HTMLImageElement>, placeholder: string) {
-  const img = event.currentTarget
-  if (img.src.endsWith(placeholder)) return
-  img.src = placeholder
-}
-
-function ShopCard({ shop }: { shop: PublicShop }) {
-  const photo = resolveImageUrl(shop.photoUrl, PLACEHOLDER_SHOP)
-  return (
-    <article className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-line bg-white p-5 shadow-sm">
-      <div className="flex items-start gap-3">
-        <img
-          src={photo}
-          alt={`Foto toko ${shop.name}`}
-          loading="lazy"
-          onError={(event) => onImageError(event, PLACEHOLDER_SHOP)}
-          className="size-16 shrink-0 rounded-lg border border-line bg-slate-100 object-cover"
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <header className="flex items-start justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink">{shop.name}</h2>
-            <span
-              role="status"
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800"
-            >
-              <CheckCircle2 className="size-3" aria-hidden="true" />
-              Aktif
-            </span>
-          </header>
-          <p className="line-clamp-2 text-xs text-muted">{shop.description ?? 'Tidak ada deskripsi.'}</p>
-        </div>
-      </div>
-      <footer className="flex items-center justify-between gap-3 border-t border-line pt-3">
-        <span className="inline-flex items-center gap-1 text-xs text-muted">
-          <Package className="size-4" aria-hidden="true" />
-          <span className="tabular-nums">{shop.productCount} produk</span>
-        </span>
-        <Link
-          to={`/toko/${shop.slug}`}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          Lihat toko
-        </Link>
-      </footer>
-    </article>
-  )
-}
-
-function FeaturedProductCard({ product, shopSlug, shopName }: { product: PublicShopProduct; shopSlug: string; shopName: string }) {
-  const image = resolveImageUrl(product.imageUrl ?? null, PLACEHOLDER_PRODUCT)
-
-  const { originalPrice, discountedPrice, saved, discountPercent } = computeProductPricing(product)
+  const parsedEndsAt = endsAt ? new Date(endsAt) : null;
+  const end =
+    parsedEndsAt && !Number.isNaN(parsedEndsAt.getTime()) && parsedEndsAt.getTime() > now.getTime()
+      ? parsedEndsAt
+      : (() => {
+          const endOfDay = new Date(now);
+          endOfDay.setHours(23, 59, 59, 999);
+          return endOfDay;
+        })();
+  const remaining = Math.max(0, end.getTime() - now.getTime());
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const label = `${pad(Math.floor(remaining / 3600000))}:${pad(Math.floor((remaining % 3600000) / 60000))}:${pad(Math.floor((remaining % 60000) / 1000))}`;
 
   return (
-    <article className="flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-      <div>
-        <div className="relative border-b border-line bg-slate-100">
-          <img
-            src={image}
-            alt={product.name}
-            loading="lazy"
-            onError={(event) => onImageError(event, PLACEHOLDER_PRODUCT)}
-            className="h-44 w-full object-cover"
-          />
-          {discountPercent > 0 && saved > 0 && (
-            <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-pink-100 px-2 py-1 text-xs font-semibold tabular-nums text-pink-800 shadow-sm">
-              <Percent className="size-3" aria-hidden="true" />
-              Hemat {discountPercent}%
-            </span>
-          )}
-        </div>
-        <div className="flex flex-col gap-1 p-4">
-          <span className="text-xs text-muted">{shopName}</span>
-          <h3 className="text-sm font-semibold text-ink">{product.name}</h3>
-          <div className="flex items-baseline gap-2 pt-1">
-            <span className="text-base font-bold tabular-nums text-green-600">{formatRupiah(discountedPrice)}</span>
-            {saved > 0 && <span className="text-xs tabular-nums text-muted line-through">{formatRupiah(originalPrice)}</span>}
-          </div>
-        </div>
-      </div>
-      <div className="px-4 pb-4">
-        <Link
-          to={`/toko/${shopSlug}/produk/${product.id}`}
-          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          Lihat produk
-        </Link>
-      </div>
-    </article>
-  )
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#17231F] px-3 py-1.5 text-xs font-bold text-white">
+      <Zap size={13} className="fill-amber-300 text-amber-300" aria-hidden="true" />
+      Berakhir dalam
+      <span className="font-mono tabular-nums" aria-label={`Sisa waktu ${label}`}>
+        {label}
+      </span>
+    </span>
+  );
 }
 
-function ShopCardSkeleton() {
-  return (
-    <div className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-line bg-white p-5 shadow-sm" aria-hidden="true">
-      <div className="flex items-start gap-3">
-        <div className="size-16 shrink-0 animate-pulse rounded-lg bg-slate-200" />
-        <div className="flex flex-1 flex-col gap-2">
-          <div className="h-4 w-2/3 animate-pulse rounded bg-slate-200" />
-          <div className="h-3 w-full animate-pulse rounded bg-slate-200" />
-          <div className="h-3 w-4/5 animate-pulse rounded bg-slate-200" />
-        </div>
-      </div>
-      <div className="flex items-center justify-between border-t border-line pt-3">
-        <div className="h-3 w-20 animate-pulse rounded bg-slate-200" />
-        <div className="h-9 w-24 animate-pulse rounded-lg bg-slate-200" />
-      </div>
-    </div>
-  )
-}
+const trustItems = [
+  { icon: ShieldCheck, title: 'Bayar Fleksibel', text: 'Tunai di toko, transfer, atau online QRIS/VA' },
+  { icon: PackageCheck, title: 'Pantau Pesanan', text: 'Status jelas dari pending sampai selesai' },
+  { icon: Star, title: 'Ulasan Pembeli', text: 'Hanya dari pesanan yang benar-benar selesai' },
+  { icon: MessageCircle, title: 'Chat Langsung', text: 'Tanya produk ke pemilik toko, aman tanpa kontak pribadi' },
+];
+
+/** Gambar hero bergantian (animasi geser mulus, sama dengan halaman masuk/daftar). */
+const heroSlides = [
+  {
+    src: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=1000&q=80',
+    seed: 'hero-utama',
+    alt: 'Produk UMKM pilihan',
+  },
+  {
+    src: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1000&q=80',
+    seed: 'hero-kedua',
+    alt: 'Rak display produk toko UMKM',
+  },
+  {
+    src: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1000&q=80',
+    seed: 'hero-ketiga',
+    alt: 'Roti dan pastry buatan UMKM',
+  },
+  {
+    src: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=1000&q=80',
+    seed: 'hero-keempat',
+    alt: 'Pasar produk lokal',
+  },
+];
 
 export default function CustomerHomePage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-
-  const q = searchParams.get('q') ?? ''
-  const sortParam = searchParams.get('sort') ?? 'terbaru'
-  const sort: SortKey = SORT_OPTIONS.some((o) => o.value === sortParam) ? (sortParam as SortKey) : 'terbaru'
-  const pageParam = Number(searchParams.get('page') ?? '1')
-  const page = Number.isFinite(pageParam) && pageParam >= 1 ? Math.floor(pageParam) : 1
-
-  const [searchInput, setSearchInput] = useState(q)
-  const [session] = useState(() => getCustomerSession())
-  const [cartCount, setCartCount] = useState(() => getCartItemCount())
-  const [prevQ, setPrevQ] = useState(q)
-
-  if (prevQ !== q) {
-    setPrevQ(q)
-    setSearchInput(q)
-  }
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const trimmed = searchInput.trim()
-      if (trimmed === q) return
-      const next = new URLSearchParams(searchParams)
-      if (trimmed) next.set('q', trimmed)
-      else next.delete('q')
-      next.delete('page')
-      setSearchParams(next, { replace: true })
-    }, SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [searchInput, q, searchParams, setSearchParams])
-
-  useEffect(() => {
-    const syncCart = () => setCartCount(getCartItemCount())
-    syncCart()
-    window.addEventListener('storage', syncCart)
-    window.addEventListener('focus', syncCart)
-    return () => {
-      window.removeEventListener('storage', syncCart)
-      window.removeEventListener('focus', syncCart)
-    }
-  }, [])
-
+  // Data etalase dari API publik backend (toko aktif + produk aktif + kategori global).
+  const categoriesQuery = useQuery({
+    queryKey: ['public-categories'],
+    queryFn: async () => mapPublicCategories(await publicStorefrontApi.categories()),
+  });
+  const productsQuery = useQuery({
+    queryKey: ['public-products'],
+    queryFn: () => fetchAllPublicProducts(),
+  });
   const shopsQuery = useQuery({
-    queryKey: ['public-shops', q, page, sort],
-    queryFn: () => publicShopsApi.list({ q: q || undefined, page, limit: PAGE_SIZE }),
-  })
+    queryKey: ['public-shops'],
+    queryFn: async () => (await publicStorefrontApi.shops({ limit: 50 })).data.map(mapPublicShop),
+  });
 
-  const shops = shopsQuery.data?.data ?? []
-  const total = shopsQuery.data?.meta.total ?? 0
-  const isLoading = shopsQuery.isPending || shopsQuery.isFetching
-
-  const dummyPad = page === 1 && !q && !shopsQuery.isError ? Math.max(0, PAGE_SIZE - shops.length) : 0
-  const displayShops = [...shops, ...DUMMY_SHOPS.slice(0, dummyPad)].slice(0, PAGE_SIZE)
-  const displayTotal = Math.max(total + dummyPad, 18)
-  const totalPages = Math.max(1, Math.ceil(displayTotal / PAGE_SIZE))
-
-  const featuredQuery = useQuery({
-    queryKey: ['public-featured-products', shops.map((s) => s.slug).join(',')],
-    queryFn: async () => {
-      const slice = shops.slice(0, 4)
-      const details = await Promise.all(slice.map((s) => publicShopsApi.detail(s.slug).catch(() => null)))
-      const featured: Array<{ product: PublicShopProduct; shopSlug: string; shopName: string }> = []
-      for (let i = 0; i < details.length; i++) {
-        const shop = details[i]
-        if (!shop) continue
-        for (const product of shop.products ?? []) {
-          featured.push({ product, shopSlug: shop.slug, shopName: shop.name })
-        }
-      }
-      featured.sort((a, b) => {
-        const da = (a.product.discountPercent ?? (a.product.originalPrice ? 1 : 0)) as number
-        const db = (b.product.discountPercent ?? (b.product.originalPrice ? 1 : 0)) as number
-        return db - da
-      })
-      return featured.slice(0, 4)
-    },
-    enabled: shops.length > 0,
-  })
-
-  const featuredProducts = featuredQuery.data ?? []
-  const heroImage = resolveImageUrl(shops[0]?.photoUrl, PLACEHOLDER_SHOP)
-
-  function goToPage(nextPage: number) {
-    const next = new URLSearchParams(searchParams)
-    if (nextPage <= 1) next.delete('page')
-    else next.set('page', String(nextPage))
-    setSearchParams(next)
-  }
-
-  function changeSort(value: SortKey) {
-    const next = new URLSearchParams(searchParams)
-    if (value === 'terbaru') next.delete('sort')
-    else next.set('sort', value)
-    next.delete('page')
-    setSearchParams(next)
-  }
-
-  function resetFilters() {
-    const next = new URLSearchParams(searchParams)
-    next.delete('q')
-    next.delete('page')
-    setSearchParams(next, { replace: true })
-    setSearchInput('')
-  }
-
-  function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const trimmed = searchInput.trim()
-    const next = new URLSearchParams(searchParams)
-    if (trimmed) next.set('q', trimmed)
-    else next.delete('q')
-    next.delete('page')
-    setSearchParams(next)
-  }
+  const categories = categoriesQuery.data ?? [];
+  const products = productsQuery.data ?? [];
+  const shops = shopsQuery.data ?? [];
+  const flashSaleProducts = products.filter(
+    (product) => getFlashSale(product) && product.stock > 0,
+  );
+  const flashSaleEndsAt = flashSaleProducts
+    .map((product) => product.flashSaleEndsAt)
+    .filter((value): value is string => Boolean(value))
+    .sort()[0];
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
-      <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
-          <Link
-            to="/"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-              <Store className="size-5" aria-hidden="true" />
-            </span>
-            <span className="text-lg font-semibold text-ink">Ratis</span>
-          </Link>
-
-          <nav aria-label="Navigasi utama" className="flex items-center gap-2">
-            <Link
-              to="/keranjang"
-              aria-label={`Buka keranjang${cartCount > 0 ? `, ${cartCount} item` : ''}`}
-              className="relative inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <ShoppingCart className="size-5" aria-hidden="true" />
-              <span
-                aria-hidden="true"
-                className="absolute -right-1 -top-1 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-green-700 px-1 text-xs font-semibold tabular-nums text-white"
-              >
-                {cartCount > 0 ? (cartCount > 99 ? '99+' : cartCount) : 2}
-              </span>
-            </Link>
-            <NotificationBell />
-
-            {session ? (
-              <CustomerProfileBox />
-            ) : (
-              <>
-                <Link
-                  to="/masuk"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <LogIn className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Masuk</span>
-                </Link>
-                <Link
-                  to="/daftar"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <UserPlus className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Daftar</span>
-                </Link>
-              </>
-            )}
-          </nav>
-        </div>
-      </header>
-
-      <section aria-labelledby="storefront-heading" className="relative overflow-hidden border-b border-line bg-white">
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full text-line opacity-70">
-          <defs>
-            <pattern id="storefront-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#storefront-dot-grid)" />
-        </svg>
-        <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-28 size-72 rounded-full bg-primary-soft/50" />
-        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 size-80 rounded-full bg-primary-soft/60" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-24 size-64 rounded-full border border-primary/15" />
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-8 left-12 size-16 rotate-12 rounded-xl border-2 border-primary/15" />
-
-        <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-5 py-10 md:px-8 lg:grid-cols-12">
-          <div className="flex max-w-2xl flex-col gap-4 lg:col-span-7">
-            <div className="flex flex-col gap-1">
-              <h1 id="storefront-heading" className="text-balance text-2xl font-bold text-ink">
-                Temukan UMKM di sekitar Anda
-              </h1>
-              <p className="text-pretty text-sm text-slate-600">
-                Jelajahi toko aktif dan buat pesanan langsung tanpa perlu masuk terlebih dahulu.
+    <CustomerShell>
+      <div className="mx-auto max-w-7xl px-4 md:px-6">
+        {/* Hero */}
+        <section className="mt-4 overflow-hidden rounded-[28px] bg-gradient-to-br from-[#F5EDDC] via-[#F1E8D8] to-[#E7DCC6] ring-1 ring-[#E6DCCB] md:mt-6">
+          <div className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-2 lg:p-14">
+            <div>
+              <p className="text-[11px] font-bold tracking-[0.22em] text-[#C05621] uppercase">
+                Belanja dari UMKM di sekitarmu
               </p>
-            </div>
-
-            <form role="search" onSubmit={handleSearchSubmit} className="relative flex w-full max-w-xl items-center">
-              <Search className="pointer-events-none absolute left-3 size-5 text-muted" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Cari toko UMKM"
-                placeholder="Cari nama atau deskripsi toko..."
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-line bg-white py-2 pl-10 pr-4 text-sm text-ink placeholder:text-muted transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
-            </form>
-          </div>
-
-          <div className="relative hidden lg:col-span-5 lg:block">
-            <div aria-hidden="true" className="absolute inset-0 translate-x-3 translate-y-3 rounded-2xl border border-primary/15 bg-primary-soft/70" />
-            <div className="relative overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-              <img
-                src={heroImage}
-                alt="Ragam produk lokal pilihan dari UMKM aktif di Ratis"
-                onError={(event) => onImageError(event, PLACEHOLDER_SHOP)}
-                className="h-56 w-full object-cover"
-              />
-              <div className="flex items-center justify-between gap-3 border-t border-line bg-white p-3">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                    <Sparkles className="size-4" aria-hidden="true" />
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-semibold tabular-nums text-ink">
-                      18+ Toko Aktif
-                    </span>
-                    <span className="text-xs text-muted">Produk lokal terkurasi</span>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">
-                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                  Siap dipesan
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-8 px-5 py-10 md:px-8">
-        {featuredProducts.length > 0 && (
-          <section aria-labelledby="discount-heading" className="flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                  <Tag className="size-5" aria-hidden="true" />
-                </span>
-                <div className="flex flex-col">
-                  <h2 id="discount-heading" className="text-lg font-semibold text-ink">Produk Harga Spesial</h2>
-                  <p className="text-xs text-muted">Pilihan produk UMKM dengan potongan harga langsung dari toko.</p>
-                </div>
-              </div>
-              <Link
-                to="/"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                Lihat semua
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {featuredProducts.map(({ product, shopSlug, shopName }) => (
-                <FeaturedProductCard key={`${shopSlug}-${product.id}`} product={product} shopSlug={shopSlug} shopName={shopName} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        <section aria-label="Daftar toko aktif" className="flex flex-col gap-5">
-          <div className="flex items-center justify-between gap-3">
-            <p id="result-count" className="text-xs text-muted tabular-nums" aria-live="polite">
-              {isLoading && !shopsQuery.data
-                ? 'Memuat toko...'
-                : total === 0
-                  ? '0 toko aktif'
-                  : `Menampilkan ${displayShops.length} dari ${displayTotal} toko aktif`}
-            </p>
-
-            <div className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3 py-1.5 shadow-sm transition-colors hover:border-primary focus-within:ring-2 focus-within:ring-primary">
-              <ArrowUpDown className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span className="text-xs text-muted">Urutkan</span>
-              <span className="relative inline-flex items-center">
-                <select
-                  aria-label="Urutkan toko"
-                  value={sort}
-                  onChange={(event) => changeSort(event.target.value as SortKey)}
-                  className="min-h-[28px] cursor-pointer appearance-none rounded-lg border-0 bg-transparent py-0.5 pl-1 pr-6 text-xs font-semibold text-ink focus:outline-none"
+              <h1 className="font-display mt-3 text-4xl leading-[1.05] font-semibold text-[#0B3B34] sm:text-5xl lg:text-6xl">
+                Semua Kebutuhanmu,
+                <br />
+                <span className="text-[#C05621]">Satu Tempat.</span>
+              </h1>
+              <p className="mt-4 max-w-md text-base leading-relaxed text-[#5C6B62] md:text-lg">
+                Temukan produk lokal berkualitas, bayar dengan cara yang nyaman, lalu pantau
+                pesananmu sampai selesai — semua dalam satu tempat.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a
+                  href="#produk"
+                  className="inline-flex h-12 items-center gap-2 rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
                 >
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value} disabled={option.disabled}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-0 size-4 text-muted" aria-hidden="true" />
-              </span>
+                  Lihat Produk <ArrowRight size={16} />
+                </a>
+                <a
+                  href="#cara-bayar"
+                  className="inline-flex h-12 items-center rounded-full bg-white/70 px-6 text-sm font-bold text-[#0B3B34] ring-1 ring-[#0B3B34]/20 transition hover:bg-white"
+                >
+                  Cara Bayar
+                </a>
+              </div>
+              <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-[13px] font-semibold text-[#44554D]">
+                <li className="inline-flex items-center gap-1.5">
+                  <QrCode size={15} className="text-[#0F766E]" /> QRIS &amp; VA via Midtrans
+                </li>
+                <li className="inline-flex items-center gap-1.5">
+                  <Star size={15} className="fill-amber-500 text-amber-500" /> Ulasan pembeli asli
+                </li>
+                <li className="inline-flex items-center gap-1.5">
+                  <MessageCircle size={15} className="text-[#0F766E]" /> Chat aman dengan pemilik
+                </li>
+              </ul>
+            </div>
+
+            <div className="relative">
+              <ImageSlideshow
+                slides={heroSlides}
+                className="aspect-[4/3] rounded-[24px] shadow-[0_24px_48px_rgba(60,45,20,0.18)] lg:aspect-[5/4]"
+              />
+              <div className="ratis-hero-float-slow absolute -bottom-4 left-4 flex items-center gap-3 rounded-2xl bg-white/95 px-4 py-3 shadow-[0_12px_28px_rgba(60,45,20,0.16)] ring-1 ring-[#E6DCCB] backdrop-blur">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-1 ring-amber-200">
+                  <Star size={18} className="fill-amber-500 text-amber-500" />
+                </span>
+                <span>
+                  <span className="block text-sm font-extrabold text-[#17231F]">4,8/5 rata-rata ulasan</span>
+                  <span className="block text-xs text-[#68766E]">dari pembeli terverifikasi</span>
+                </span>
+              </div>
+              <div className="ratis-hero-float absolute -top-3 right-4 hidden items-center gap-2 rounded-full bg-[#0B3B34] px-4 py-2 text-xs font-bold text-white shadow-lg sm:inline-flex">
+                <QrCode size={14} className="text-emerald-300" /> QRIS · VA Bank
+              </div>
             </div>
           </div>
+        </section>
 
-          {shopsQuery.isError ? (
-            <div role="alert" className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-white px-5 py-12 text-center">
-              <span className="inline-flex size-12 items-center justify-center rounded-full bg-slate-100 text-muted">
-                <AlertCircle className="size-6" aria-hidden="true" />
-              </span>
-              <div className="flex flex-col gap-1">
-                <h2 className="text-lg font-semibold text-ink">Gagal memuat data</h2>
-                <p className="text-xs text-muted">Periksa koneksi lalu coba lagi.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => shopsQuery.refetch()}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <RefreshCw className="size-4" aria-hidden="true" />
+        {/* Kategori */}
+        <section id="kategori" className="mt-12 scroll-mt-32 md:mt-16">
+          <SectionHeader eyebrow="Jelajahi" title="Belanja per Kategori" actionLabel="Lihat semua" href="/kategori/semua" />
+          {categoriesQuery.isLoading ? (
+            <p className="text-sm text-[#68766E]">Memuat kategori…</p>
+          ) : categoriesQuery.isError ? (
+            <p className="text-sm text-[#68766E]">
+              Kategori gagal dimuat.{' '}
+              <button type="button" onClick={() => void categoriesQuery.refetch()} className="font-bold text-[#0F766E] hover:underline">
                 Coba lagi
               </button>
-            </div>
-          ) : isLoading && !shopsQuery.data ? (
-            <div className="flex flex-col gap-4" role="status" aria-live="polite">
-              <span className="sr-only">Menyiapkan data, mohon tunggu</span>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <ShopCardSkeleton />
-                <ShopCardSkeleton />
-                <ShopCardSkeleton />
-                <ShopCardSkeleton />
-                <ShopCardSkeleton />
-                <ShopCardSkeleton />
-              </div>
-            </div>
-          ) : displayShops.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-white px-5 py-12 text-center">
-              <span className="inline-flex size-12 items-center justify-center rounded-full bg-slate-100 text-muted">
-                <Store className="size-6" aria-hidden="true" />
-              </span>
-              <div className="flex max-w-sm flex-col gap-1">
-                <h2 className="text-lg font-semibold text-ink">{q ? 'Belum ada toko yang cocok' : 'Belum ada toko aktif'}</h2>
-                <p className="text-xs text-muted">
-                  {q ? 'Coba kata kunci lain atau atur ulang filter untuk melihat semua toko aktif.' : 'Belum ada toko aktif saat ini. Coba lagi nanti.'}
-                </p>
-              </div>
-              {q && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <RotateCcw className="size-4" aria-hidden="true" />
-                  Reset filter
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-3" aria-busy={shopsQuery.isFetching}>
-                {displayShops.map((shop) => (
-                  <ShopCard key={shop.id} shop={shop} />
-                ))}
-              </div>
-
-              <nav aria-label="Paginasi daftar toko" className="flex items-center justify-end gap-3 border-t border-line pt-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => goToPage(page - 1)}
-                    disabled={page <= 1}
-                    aria-label="Halaman sebelumnya"
-                    className="inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-muted disabled:opacity-70"
-                  >
-                    <ChevronLeft className="size-5" aria-hidden="true" />
-                  </button>
-                  <span className="inline-flex h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-primary-soft px-3 text-xs font-semibold tabular-nums text-primary">
-                    {page} / {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => goToPage(page + 1)}
-                    disabled={page >= totalPages}
-                    aria-label="Halaman berikutnya"
-                    className="inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-muted disabled:opacity-70"
-                  >
-                    <ChevronRight className="size-5" aria-hidden="true" />
-                  </button>
-                </div>
-              </nav>
-            </>
-          )}
-
-          {isLoading && shopsQuery.data && (
-            <p className="flex items-center justify-center gap-2 text-xs text-muted">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              Memperbarui...
             </p>
+          ) : (
+          <ul className="grid grid-cols-4 gap-3 sm:grid-cols-7 md:gap-4">
+            {categories.map((category) => {
+              return (
+                <li key={category.id}>
+                  <Link
+                    to={`/kategori/${category.id}`}
+                    className="group flex flex-col items-center gap-2 text-center"
+                  >
+                    <span
+                      className="inline-flex h-14 w-14 items-center justify-center rounded-full ring-1 ring-[#E6DCCB] transition group-hover:scale-105 md:h-16 md:w-16"
+                      style={{ backgroundColor: category.tint }}
+                    >
+                      <CategoryIcon3D icon={category.icon} className="text-2xl md:text-3xl" />
+                    </span>
+                    <span className="text-xs font-semibold text-[#44554D] md:text-sm">
+                      {category.id === 'semua' ? 'Semua' : category.name}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
           )}
         </section>
 
-      </main>
+        {/* Flash Sale (P20) — hanya tampil bila ada produk diskon dari API */}
+        {flashSaleProducts.length > 0 ? (
+        <section id="flash-sale" className="mt-12 scroll-mt-32 md:mt-16">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold tracking-[0.18em] text-[#C05621] uppercase">
+                Spesial Hari Ini
+              </p>
+              <h2 className="font-display mt-1 flex items-center gap-2 text-2xl font-semibold text-[#17231F] md:text-3xl">
+                <Zap size={26} className="fill-[#EE4D2D] text-[#EE4D2D]" aria-hidden="true" />
+                Flash Sale
+              </h2>
+            </div>
+            <FlashSaleCountdown endsAt={flashSaleEndsAt} />
+          </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
+            {flashSaleProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </section>
+        ) : null}
 
-      <CustomerFooter />
-    </div>
-  )
+        {/* Tile informatif (adaptasi baris tile referensi, tanpa promo/diskon) */}
+        <section aria-label="Informasi belanja" className="mt-8 grid gap-4 md:mt-10 md:grid-cols-3">
+          <a href="#cara-bayar" className="group rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] transition hover:-translate-y-0.5 hover:shadow-[0_16px_32px_rgba(60,45,20,0.12)] md:p-6">
+            <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#F1E8D8] text-[#0B3B34]">
+              <Banknote size={20} />
+            </span>
+            <h3 className="font-display mt-3 text-xl font-semibold text-[#17231F]">Ambil di Toko</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[#68766E]">
+              Bayar tunai langsung di kasir saat mengambil pesanan.
+            </p>
+            <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-[#0F766E]">
+              Cara bayar <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
+            </span>
+          </a>
+          <a href="#cara-bayar" className="group rounded-2xl bg-[#F7EFE0] p-5 ring-1 ring-[#E6DCCB] transition hover:-translate-y-0.5 hover:shadow-[0_16px_32px_rgba(60,45,20,0.12)] md:p-6">
+            <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#0B3B34] ring-1 ring-[#E6DCCB]">
+              <Landmark size={20} />
+            </span>
+            <h3 className="font-display mt-3 text-xl font-semibold text-[#17231F]">Diantar ke Alamat</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[#68766E]">
+              Bayar di muka dulu — transfer manual atau online QRIS/VA.
+            </p>
+            <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-[#0F766E]">
+              Cara bayar <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
+            </span>
+          </a>
+          <Link to="/pelanggan/chat" className="group rounded-2xl bg-[#0B3B34] p-5 text-white ring-1 ring-[#0B3B34] transition hover:-translate-y-0.5 hover:shadow-[0_16px_32px_rgba(11,59,52,0.35)] md:p-6">
+            <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-emerald-200">
+              <MessageCircle size={20} />
+            </span>
+            <h3 className="font-display mt-3 text-xl font-semibold">Chat dengan Pemilik</h3>
+            <p className="mt-1 text-sm leading-relaxed text-emerald-50/85">
+              Tanya produk lebih dulu — aman, tanpa bertukar kontak pribadi.
+            </p>
+            <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-emerald-200">
+              Mulai chat <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
+            </span>
+          </Link>
+        </section>
+
+        {/* Produk pilihan */}
+        <section id="produk" className="mt-12 scroll-mt-32 md:mt-16">
+          <SectionHeader eyebrow="Untuk Kamu" title="Produk Pilihan" actionLabel="Lihat semua" href="/kategori/semua" />
+          {productsQuery.isLoading ? (
+            <p className="text-sm text-[#68766E]">Memuat produk…</p>
+          ) : productsQuery.isError ? (
+            <p className="text-sm text-[#68766E]">
+              Produk gagal dimuat. Pastikan backend berjalan, lalu{' '}
+              <button type="button" onClick={() => void productsQuery.refetch()} className="font-bold text-[#0F766E] hover:underline">
+                coba lagi
+              </button>
+            </p>
+          ) : products.length === 0 ? (
+            <p className="text-sm text-[#68766E]">Belum ada produk dari toko aktif saat ini.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
+              {products.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Trust strip */}
+        <section aria-label="Keunggulan Lapaku" className="mt-12 rounded-[24px] bg-[#F1E8D8] px-6 py-8 ring-1 ring-[#E6DCCB] md:mt-16">
+          <ul className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+            {trustItems.map((item) => (
+              <li key={item.title} className="flex gap-3">
+                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#0F766E] ring-1 ring-[#E6DCCB]">
+                  <item.icon size={20} />
+                </span>
+                <span>
+                  <span className="block text-sm font-bold text-[#17231F]">{item.title}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-[#68766E]">{item.text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* Toko pilihan */}
+        <section id="toko" className="mt-12 scroll-mt-32 md:mt-16">
+          <SectionHeader eyebrow="UMKM Lokal" title="Toko Pilihan" actionLabel="Lihat toko" href="#toko" />
+          {shopsQuery.isLoading ? (
+            <p className="text-sm text-[#68766E]">Memuat toko…</p>
+          ) : shopsQuery.isError ? (
+            <p className="text-sm text-[#68766E]">
+              Toko gagal dimuat.{' '}
+              <button type="button" onClick={() => void shopsQuery.refetch()} className="font-bold text-[#0F766E] hover:underline">
+                Coba lagi
+              </button>
+            </p>
+          ) : shops.length === 0 ? (
+            <p className="text-sm text-[#68766E]">Belum ada toko aktif saat ini.</p>
+          ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {shops.map((shop) => (
+              <ShopCard key={shop.id} shop={shop} />
+            ))}
+          </div>
+          )}
+        </section>
+
+        {/* Cara bayar */}
+        <section id="cara-bayar" className="mt-12 scroll-mt-32 md:mt-16">
+          <SectionHeader eyebrow="Fleksibel & Jelas" title="Cara Bayar di Lapaku" />
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] md:p-6">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#F1E8D8] text-[#0B3B34]">
+                <Banknote size={22} />
+              </span>
+              <h3 className="mt-3 font-bold text-[#17231F]">Tunai di Toko</h3>
+              <p className="mt-1 text-sm leading-relaxed text-[#68766E]">
+                Khusus pengambilan di toko. Bayar langsung di kasir saat mengambil pesanan —
+                tanpa unggah bukti apa pun.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] md:p-6">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#F1E8D8] text-[#0B3B34]">
+                <Landmark size={22} />
+              </span>
+              <h3 className="mt-3 font-bold text-[#17231F]">Transfer Manual di Muka</h3>
+              <p className="mt-1 text-sm leading-relaxed text-[#68766E]">
+                Untuk pengambilan maupun pengantaran. Transfer ke rekening toko,
+                pembayaran ditandai lunas oleh toko.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#0B3B34] p-5 text-white ring-1 ring-[#0B3B34] md:p-6">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-emerald-200">
+                <QrCode size={22} />
+              </span>
+              <h3 className="mt-3 font-bold">Online via Midtrans</h3>
+              <p className="mt-1 text-sm leading-relaxed text-emerald-50/85">
+                QRIS atau Virtual Account bank. Selesaikan dalam 24 jam, pesananmu langsung diproses toko.
+              </p>
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-emerald-100">
+                <Clock3 size={13} /> Batas bayar 24 jam
+              </p>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </CustomerShell>
+  );
 }

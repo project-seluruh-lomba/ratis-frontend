@@ -1,5 +1,5 @@
 ﻿// @ts-nocheck
-export type StorefrontCategoryId = 'semua' | 'kue-basah' | 'pastry' | 'hampers'
+export type StorefrontCategoryId = 'semua' | 'makanan' | 'kerajinan'
 
 export type StorefrontProductCategory = Exclude<StorefrontCategoryId, 'semua'>
 
@@ -23,16 +23,15 @@ export const storefrontCategories: {
   label: string
 }[] = [
   { id: 'semua', label: 'Semua Produk' },
-  { id: 'kue-basah', label: 'Kue Basah & Tradisional' },
-  { id: 'pastry', label: 'Pastry & Roti' },
-  { id: 'hampers', label: 'Hampers & Paket' },
+  { id: 'makanan', label: 'Makanan' },
+  { id: 'kerajinan', label: 'Kerajinan' },
 ]
 
 export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'lapis-legit-premium-prune',
     name: 'Lapis Legit Premium Prune',
-    categoryId: 'kue-basah',
+    categoryId: 'makanan',
     price: 85500,
     originalPrice: 99000,
     rating: 4.9,
@@ -44,7 +43,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'pastel-tutup-spesial',
     name: 'Pastel Tutup Spesial',
-    categoryId: 'kue-basah',
+    categoryId: 'makanan',
     price: 45000,
     rating: 4.8,
     sold: 35,
@@ -55,7 +54,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'risol-rogout-ayam',
     name: 'Risol Rogout Ayam',
-    categoryId: 'pastry',
+    categoryId: 'makanan',
     price: 15000,
     rating: 4.7,
     sold: 28,
@@ -66,7 +65,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'brownies-fudgy-almond',
     name: 'Brownies Fudgy Almond',
-    categoryId: 'pastry',
+    categoryId: 'makanan',
     price: 55000,
     rating: 4.8,
     sold: 22,
@@ -77,7 +76,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'bolu-tape-keju',
     name: 'Bolu Tape Keju',
-    categoryId: 'kue-basah',
+    categoryId: 'makanan',
     price: 65000,
     rating: 4.7,
     sold: 19,
@@ -88,7 +87,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'nastar-keju-premium',
     name: 'Nastar Keju Premium',
-    categoryId: 'hampers',
+    categoryId: 'kerajinan',
     price: 75000,
     rating: 4.9,
     sold: 31,
@@ -99,7 +98,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'pie-susu-bali',
     name: 'Pie Susu Bali',
-    categoryId: 'pastry',
+    categoryId: 'makanan',
     price: 35000,
     rating: 4.6,
     sold: 17,
@@ -110,7 +109,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'kroket-kentang-spesial',
     name: 'Kroket Kentang Spesial',
-    categoryId: 'pastry',
+    categoryId: 'makanan',
     price: 12000,
     rating: 4.5,
     sold: 14,
@@ -121,7 +120,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'lapis-surabaya-kenari',
     name: 'Lapis Surabaya Kenari',
-    categoryId: 'kue-basah',
+    categoryId: 'makanan',
     price: 95000,
     rating: 4.8,
     sold: 16,
@@ -132,7 +131,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'sosis-solo-premium',
     name: 'Sosis Solo Premium',
-    categoryId: 'kue-basah',
+    categoryId: 'makanan',
     price: 8000,
     rating: 4.6,
     sold: 12,
@@ -143,7 +142,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'paket-hampers-lebaran',
     name: 'Paket Hampers Lebaran',
-    categoryId: 'hampers',
+    categoryId: 'kerajinan',
     price: 185000,
     rating: 4.9,
     sold: 9,
@@ -154,7 +153,7 @@ export const storefrontProducts: StorefrontProduct[] = [
   {
     id: 'sagu-keju-renyah',
     name: 'Sagu Keju Renyah',
-    categoryId: 'hampers',
+    categoryId: 'kerajinan',
     price: 45000,
     rating: 4.7,
     sold: 8,

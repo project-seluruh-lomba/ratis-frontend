@@ -56,6 +56,19 @@ type ProductFormValues = {
   minStock: string
   stockUnit: string
   detail: string
+  /** Diskon Flash Sale persen (P20); string kosong = tidak ada diskon. */
+  discountPercent: string
+  /** Batas akhir Flash Sale untuk <input type="datetime-local">; kosong = tanpa batas. */
+  flashSaleEndsAt: string
+}
+
+/** ISO dari server -> nilai `datetime-local` (waktu lokal perangkat). */
+function toLocalDateTimeInput(value?: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 type ProductFormErrors = Partial<Record<keyof ProductFormValues, string>>
@@ -81,9 +94,8 @@ const chipActiveClassName: Record<ChipKey, string> = {
 }
 
 const categoryTiles: Record<string, string> = {
-  'Kue Basah & Tradisional': 'bg-[#fdf0d9] text-[#a16207]',
-  'Pastry & Roti': 'bg-[#ffe4e6] text-[#9f1239]',
-  'Hampers & Paket': 'bg-[#e6e9fd] text-[#3730a3]',
+  Makanan: 'bg-[#fdf0d9] text-[#a16207]',
+  Kerajinan: 'bg-[#e6e9fd] text-[#3730a3]',
 }
 
 function formatNumber(value: number) {
@@ -406,11 +418,19 @@ export default function OwnerProductStockPage() {
   }
 
   async function handleSaveProduct(values: ProductFormValues, product: OwnerProduct | null) {
+    const discountPercent = values.discountPercent.trim() === ''
+      ? null
+      : Math.min(99, Math.max(0, Math.round(Number(values.discountPercent))))
     const payload = {
       name: values.name.trim(), category: values.category, price: Number(values.price),
       stock: Number(values.stock), minStock: Number(values.minStock),
       stockUnit: values.stockUnit.trim() || 'pcs', detail: values.detail.trim() || 'per pcs',
       etalase: product?.etalase ?? 'aktif',
+      discountPercent,
+      flashSaleEndsAt:
+        discountPercent && values.flashSaleEndsAt
+          ? new Date(values.flashSaleEndsAt).toISOString()
+          : null,
     }
     try {
       if (product) {
@@ -1285,6 +1305,9 @@ function ProductFormModal({
     minStock: product ? String(product.minStock) : '5',
     stockUnit: product?.stockUnit ?? 'pcs',
     detail: product?.detail ?? '',
+    discountPercent:
+      product?.discountPercent != null ? String(product.discountPercent) : '',
+    flashSaleEndsAt: toLocalDateTimeInput(product?.flashSaleEndsAt),
   })
   const [errors, setErrors] = useState<ProductFormErrors>({})
 
@@ -1313,6 +1336,18 @@ function ProductFormModal({
       nextErrors.minStock = 'Batas minimal stok tidak boleh negatif.'
     }
     if (!values.stockUnit.trim()) nextErrors.stockUnit = 'Satuan stok wajib diisi.'
+    if (values.discountPercent.trim() !== '') {
+      const discountPercent = Number(values.discountPercent)
+      if (!Number.isInteger(discountPercent) || discountPercent < 0 || discountPercent > 99) {
+        nextErrors.discountPercent = 'Diskon Flash Sale harus bilangan bulat 0–99%.'
+      }
+    }
+    if (values.flashSaleEndsAt) {
+      const endsAt = new Date(values.flashSaleEndsAt)
+      if (Number.isNaN(endsAt.getTime()) || endsAt.getTime() <= Date.now()) {
+        nextErrors.flashSaleEndsAt = 'Batas akhir Flash Sale harus di masa depan.'
+      }
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
@@ -1369,7 +1404,7 @@ function ProductFormModal({
           </label>
 
           <TextField
-            label="Harga Jual (Rp)"
+            label="Harga Normal (Rp)"
             required
             type="number"
             inputMode="numeric"
@@ -1377,6 +1412,27 @@ function ProductFormModal({
             onChange={(value) => update('price', value)}
             error={errors.price}
             placeholder="150000"
+            hint="Harga sebelum diskon Flash Sale; harga jual efektif dihitung server."
+          />
+
+          <TextField
+            label="Diskon Flash Sale (%)"
+            type="number"
+            inputMode="numeric"
+            value={values.discountPercent}
+            onChange={(value) => update('discountPercent', value)}
+            error={errors.discountPercent}
+            placeholder="20"
+            hint="0–99. Kosongkan bila produk tidak sedang Flash Sale."
+          />
+
+          <TextField
+            label="Flash Sale Berakhir"
+            type="datetime-local"
+            value={values.flashSaleEndsAt}
+            onChange={(value) => update('flashSaleEndsAt', value)}
+            error={errors.flashSaleEndsAt}
+            hint="Kosongkan = diskon tanpa batas waktu."
           />
 
           <TextField

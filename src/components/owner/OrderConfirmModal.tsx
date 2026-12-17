@@ -80,11 +80,11 @@ export default function OrderConfirmModal({
       ? 'QRIS Valid'
       : order.paymentMethod.includes('Tunai') || order.paymentMethod.includes('Kas')
         ? 'Tunai'
-        : order.paymentStatus === 'lunas'
+        : (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
           ? 'Pembayaran Valid'
           : 'Belum Dibayar'
   const paymentBadge =
-    order.paymentStatus === 'lunas'
+    (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
       ? `${paymentSource} • ${formatRupiah(order.total)}`
       : `Belum Dibayar • ${formatRupiah(order.total)}`
 
@@ -143,7 +143,7 @@ export default function OrderConfirmModal({
               </p>
               <span
                 className={`rounded-full px-2.5 py-1 text-[9.5px] font-semibold ${
-                  order.paymentStatus === 'lunas'
+                  (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
                     ? 'bg-[#dcfce7] text-[#15803d]'
                     : 'bg-[#fef3c7] text-[#b45309]'
                 }`}

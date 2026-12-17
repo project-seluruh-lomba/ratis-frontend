@@ -294,7 +294,7 @@ function PaymentPill({ order }: { order: StaffOrder }) {
   }
 
   const status = order.paymentStatus.toLowerCase()
-  const paid = status === 'lunas'
+  const paid = status === 'dibayar' || status === 'lunas'
   const pending = status === 'belum' || status === 'pending'
   const toneClassName = paid
     ? 'border-emerald-200 bg-[#ecfdf5] text-[#15803d]'

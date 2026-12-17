@@ -136,7 +136,7 @@ function fulfillmentLabel(value: string) {
 }
 
 function isPaidStatus(value: string) {
-  return ['lunas', 'paid', 'settled', 'sukses', 'berhasil'].includes(value.toLowerCase())
+  return ['dibayar', 'lunas', 'paid', 'settled', 'sukses', 'berhasil'].includes(value.toLowerCase())
 }
 
 function paymentLabel(order: StaffOrderDetail) {

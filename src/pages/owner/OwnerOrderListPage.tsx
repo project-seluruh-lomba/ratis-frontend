@@ -236,7 +236,7 @@ function ManualOrderModal({
       items,
       total,
       paymentMethod,
-      paymentStatus: paymentMethod === 'Tunai di Kasir' ? 'belum' : 'lunas',
+      paymentStatus: paymentMethod === 'Tunai di Kasir' ? 'belum' : 'dibayar',
       status: 'pending',
       isNew: true,
       note: note.trim() || undefined,

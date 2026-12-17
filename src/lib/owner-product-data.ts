@@ -6,8 +6,10 @@ export type OwnerProduct = {
   id: string; name: string; sku: string; category: string; categoryId?: string; price: number; detail: string;
   stock: number; stockUnit: string; minStock: number; sold: number; soldUnit: string; soldPeriod: string;
   etalase: ProductEtalaseStatus; description?: string; favorite?: boolean; seasonal?: boolean; isActive?: boolean;
+  /** Diskon Flash Sale persen (P20); `price` adalah harga normal, harga jual efektif dihitung server. */
+  discountPercent?: number | null; flashSaleEndsAt?: string | null;
 }
-export const productCategories = ['Kue Basah & Tradisional', 'Pastry & Roti', 'Hampers & Paket'] as const
+export const productCategories = ['Makanan', 'Kerajinan'] as const
 export const stockAdjustReasons = ['Restock produksi', 'Koreksi stok opname', 'Produk rusak / kedaluwarsa', 'Pesanan offline', 'Retur pelanggan'] as const
 export const ownerProducts: OwnerProduct[] = []
 let productStore: OwnerProduct[] = []
@@ -20,6 +22,7 @@ function normalizeProduct(p: any): OwnerProduct {
     sold: Number(p.sold ?? 0), soldUnit: String(p.soldUnit ?? p.stockUnit ?? 'pcs'), soldPeriod: String(p.soldPeriod ?? 'total'),
     etalase: (p.etalase ?? p.etalaseStatus ?? 'aktif') as ProductEtalaseStatus, description: p.description ?? undefined,
     favorite: !!p.favorite, seasonal: !!p.seasonal, isActive: p.isActive !== false,
+    discountPercent: p.discountPercent ?? null, flashSaleEndsAt: p.flashSaleEndsAt ?? null,
   }
 }
 

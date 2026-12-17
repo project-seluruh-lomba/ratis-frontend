@@ -1,7 +1,15 @@
 import { ownerApi } from './api/services'
 
 export type OwnerOrderStatus = 'pending' | 'diproses' | 'siap' | 'selesai' | 'dibatalkan'
-export type OwnerOrderPaymentStatus = 'lunas' | 'belum' | 'batal'
+export type OwnerOrderPaymentStatus =
+  | 'belum'
+  | 'menunggu'
+  | 'dibayar'
+  | 'gagal'
+  | 'expired'
+  | 'refund'
+  | 'lunas'
+  | 'batal'
 export type OwnerOrderFulfillment = 'ambil' | 'kurir-instan' | 'kurir-toko' | 'dikirim'
 export type OwnerOrderItem = { name: string; qty: number; unitPrice: number; note?: string; productId?: string; id?: string }
 export type OwnerOrder = {
@@ -25,9 +33,33 @@ export const ownerFulfillmentLabels: Record<OwnerOrderFulfillment, string> = {
   ambil: 'Ambil di Toko', 'kurir-instan': 'Kurir Instan (GoSend)', 'kurir-toko': 'Kurir Toko', dikirim: 'Dikirim',
 }
 export const ownerPaymentStatusMeta: Record<OwnerOrderPaymentStatus, { label: string; dotClassName: string; textClassName: string }> = {
+  dibayar: { label: 'Lunas', dotClassName: 'bg-[#16a34a]', textClassName: 'text-[#15803d]' },
   lunas: { label: 'Lunas', dotClassName: 'bg-[#16a34a]', textClassName: 'text-[#15803d]' },
   belum: { label: 'Belum Dibayar', dotClassName: 'bg-[#f59e0b]', textClassName: 'text-[#b45309]' },
+  menunggu: { label: 'Menunggu Pembayaran', dotClassName: 'bg-[#f59e0b]', textClassName: 'text-[#b45309]' },
+  gagal: { label: 'Gagal Bayar', dotClassName: 'bg-[#ef4444]', textClassName: 'text-[#b91c1c]' },
+  expired: { label: 'Kedaluwarsa', dotClassName: 'bg-[#ef4444]', textClassName: 'text-[#b91c1c]' },
+  refund: { label: 'Refund', dotClassName: 'bg-[#7c3aed]', textClassName: 'text-[#6d28d9]' },
   batal: { label: 'Batal Bayar', dotClassName: 'bg-[#ef4444]', textClassName: 'text-[#b91c1c]' },
+}
+
+/** Nilai lama backend (`lunas`/`batal`) dinormalisasi ke kosakata PRD saat dibaca. */
+function normalizePaymentStatus(raw: unknown): OwnerOrderPaymentStatus {
+  switch (String(raw ?? 'belum')) {
+    case 'lunas':
+      return 'dibayar'
+    case 'batal':
+      return 'gagal'
+    case 'menunggu':
+    case 'dibayar':
+    case 'gagal':
+    case 'expired':
+    case 'refund':
+    case 'belum':
+      return String(raw) as OwnerOrderPaymentStatus
+    default:
+      return 'belum'
+  }
 }
 
 export const ownerOrders: OwnerOrder[] = []
@@ -39,7 +71,7 @@ function normalizeOrder(o: any): OwnerOrder {
     customerName: String(o.customerName ?? '-'), customerPhone: String(o.customerPhone ?? '-'),
     fulfillment: (o.fulfillment ?? 'ambil') as OwnerOrderFulfillment, address: o.address ?? undefined,
     items: Array.isArray(o.items) ? o.items.map((i: any) => ({ id: i.id, productId: i.productId, name: String(i.name ?? i.productName ?? ''), qty: Number(i.qty ?? i.quantity ?? 0), unitPrice: Number(i.unitPrice ?? 0), note: i.note ?? undefined })) : [],
-    total: Number(o.total ?? 0), paymentMethod: String(o.paymentMethod ?? '-'), paymentStatus: (o.paymentStatus ?? 'belum') as OwnerOrderPaymentStatus,
+    total: Number(o.total ?? 0), paymentMethod: String(o.paymentMethod ?? '-'), paymentStatus: normalizePaymentStatus(o.paymentStatus),
     status: (o.status ?? 'pending') as OwnerOrderStatus, isNew: !!o.isNew, note: o.note ?? undefined, cancelReason: o.cancelReason ?? undefined, statusHistory: o.statusHistory,
   }
 }

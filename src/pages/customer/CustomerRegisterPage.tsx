@@ -1,517 +1,665 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import {
-  AlertCircle,
-  Bell,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Info,
-  Loader2,
-  Lock,
-  LogIn,
-  Mail,
-  Phone,
-  Store,
-  User,
-  UserCheck,
-} from 'lucide-react'
-import { AuthError } from '../../lib/auth'
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, MessageCircle, X } from 'lucide-react';
+import AuthProcessingOverlay from '../../components/customer/AuthProcessingOverlay';
+import AuthShell from '../../components/customer/AuthShell';
+import GoogleButton from '../../components/customer/GoogleButton';
+import { BrandWordmark } from '../../components/BrandLogo';
+import PhoneInput from '../../components/customer/PhoneInput';
+import { useAuthTransition } from '../../components/customer/useAuthTransition';
 import {
   getCustomerSession,
-  registerCustomer,
-  saveCustomerSession,
-} from '../../lib/customer-auth'
+  resendCustomerOtp,
+  startCustomerEmailRegistration,
+  startCustomerGoogleRegistration,
+  verifyCustomerOtp,
+} from '../../lib/customer-auth';
 
-type FieldErrors = {
-  name?: string
-  email?: string
-  phone?: string
-  password?: string
-  confirmPassword?: string
-}
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type FieldName = keyof FieldErrors
+type FieldKey = 'name' | 'email' | 'phone' | 'password' | 'confirmPassword';
 
-type FormValues = {
-  name: string
-  email: string
-  phone: string
-  password: string
-  confirmPassword: string
-}
-
-const EMAIL_FORMAT_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE_PATTERN = /^\+?[0-9]{8,20}$/
-
-function sanitizeNext(raw: string | null): string | null {
-  if (!raw) return null
-  if (!raw.startsWith('/') || raw.startsWith('//')) return null
-  if (raw === '/' || raw.startsWith('/masuk') || raw.startsWith('/daftar')) return null
-  return raw
-}
-
-function validate(values: FormValues): FieldErrors {
-  const errors: FieldErrors = {}
-
-  const name = values.name.trim()
-  if (!name) errors.name = 'Nama wajib diisi.'
-  else if (name.length < 2) errors.name = 'Nama minimal 2 karakter.'
-  else if (name.length > 100) errors.name = 'Nama maksimal 100 karakter.'
-
-  const email = values.email.trim().toLowerCase()
-  if (!email) errors.email = 'Masukkan alamat email yang valid.'
-  else if (!EMAIL_FORMAT_PATTERN.test(email)) errors.email = 'Masukkan alamat email yang valid.'
-
-  const phone = values.phone.trim().replace(/[\s-]/g, '')
-  if (!phone) errors.phone = 'Nomor HP wajib diisi.'
-  else if (!PHONE_PATTERN.test(phone)) errors.phone = 'Nomor HP 8–20 digit, boleh diawali +62.'
-
-  if (!values.password) errors.password = 'Password wajib diisi.'
-  else if (values.password.length < 8) errors.password = 'Password minimal 8 karakter.'
-  else if (values.password.length > 72) errors.password = 'Password maksimal 72 karakter.'
-
-  if (!values.confirmPassword) errors.confirmPassword = 'Konfirmasi password wajib diisi.'
-  else if (values.confirmPassword !== values.password) {
-    errors.confirmPassword = 'Konfirmasi password tidak sama.'
-  }
-
-  return errors
-}
-
-function mapServerFieldErrors(message: string): FieldErrors {
-  const lower = message.toLowerCase()
-  const errors: FieldErrors = {}
-  if (lower.includes('email')) errors.email = message
-  if (lower.includes('name') || lower.includes('nama')) errors.name = message
-  if (lower.includes('phone') || lower.includes('nomor') || lower.includes('hp')) errors.phone = message
-  if (lower.includes('confirm')) errors.confirmPassword = message
-  else if (lower.includes('password')) errors.password = message
-  return errors
-}
-
-const features = [
-  {
-    icon: CheckCircle2,
-    title: 'Langsung siap checkout',
-    description: 'Setelah mendaftar, Anda langsung masuk dan bisa menyelesaikan pesanan.',
-  },
-  {
-    icon: Bell,
-    title: 'Notifikasi status pesanan',
-    description: 'Terima pembaruan di dalam aplikasi setiap pesanan diproses atau selesai.',
-  },
-  {
-    icon: Info,
-    title: 'Pembayaran langsung ke toko',
-    description: 'Bayar langsung ke toko; Ratis tidak memproses pembayaran.',
-  },
-]
-
-const inputBaseClass =
-  'min-h-[44px] w-full rounded-xl border bg-white py-2 text-sm text-ink placeholder:text-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20'
-
-function borderClass(hasError: boolean, extra = '') {
-  const base = hasError ? 'border-red-400 focus:border-red-400' : 'border-line focus:border-primary'
-  return `${base} ${extra}`.trim()
-}
-
+/**
+ * Halaman Register pelanggan — fondasi UI v2.3 (arah unslop).
+ * Kebalikan dari Login: form di kiri, panel pratinjau struk di kanan.
+ * Data pribadi yang diminta hanya 5 kolom sesuai PRD P1.
+ */
 export default function CustomerRegisterPage() {
-  const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const formRef = useRef<HTMLFormElement>(null)
-
-  const [values, setValues] = useState<FormValues>({
+  const [values, setValues] = useState<Record<FieldKey, string>>({
     name: '',
     email: '',
     phone: '',
     password: '',
     confirmPassword: '',
-  })
-  const [showPassword, setShowPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
-  const [success, setSuccess] = useState(false)
+  });
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = searchParams.get('next') || '/';
+  const [googleStage, setGoogleStage] = useState<'none' | 'phone' | 'otp'>('none');
+  const [otpSource, setOtpSource] = useState<'google' | 'manual'>('google');
+  const [googleDial, setGoogleDial] = useState('+62');
+  const [googlePhoneDigits, setGooglePhoneDigits] = useState('');
+  const [googlePhoneError, setGooglePhoneError] = useState<string | null>(null);
+  const [manualDial, setManualDial] = useState('+62');
+  const [manualPhoneDigits, setManualPhoneDigits] = useState('');
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [googleCode, setGoogleCode] = useState<string | null>(null);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(300);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const { leavingDirection, enteringDirection, startTransition, processing, redirectAfterProcessing } =
+    useAuthTransition();
 
-  const next = sanitizeNext(searchParams.get('next'))
+  const passwordOk = values.password.length >= 8;
 
-  if (getCustomerSession()) {
-    return <Navigate to={next ?? '/'} replace />
+  function updateField(key: FieldKey, value: string) {
+    setValues((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 
-  function updateField(field: FieldName, value: string) {
-    setValues((current) => ({ ...current, [field]: value }))
-    setFormError(null)
-    setFieldErrors((current) => ({ ...current, [field]: undefined }))
-  }
-
-  function clearFieldError(field: FieldName) {
-    setFormError(null)
-    setFieldErrors((current) => ({ ...current, [field]: undefined }))
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (loading) return
-
-    const trimmedValues: FormValues = {
-      name: values.name.trim(),
-      email: values.email.trim().toLowerCase(),
-      phone: values.phone.trim(),
-      password: values.password,
-      confirmPassword: values.confirmPassword,
+  function validate() {
+    const nextErrors: Partial<Record<FieldKey, string>> = {};
+    if (!values.name.trim()) nextErrors.name = 'Nama wajib diisi.';
+    else if (values.name.trim().length < 2) nextErrors.name = 'Nama minimal 2 karakter.';
+    if (!values.email.trim()) nextErrors.email = 'Email wajib diisi.';
+    else if (!emailPattern.test(values.email.trim())) nextErrors.email = 'Format email belum benar.';
+    if (!manualPhoneDigits) nextErrors.phone = 'Nomor HP wajib diisi.';
+    else if (
+      manualDial === '+62'
+        ? !/^8\d{8,11}$/.test(manualPhoneDigits)
+        : !/^\d{6,14}$/.test(manualPhoneDigits)
+    ) {
+      nextErrors.phone = 'Format nomor HP belum benar untuk kode negara ini.';
     }
+    if (!values.password) nextErrors.password = 'Password wajib diisi.';
+    else if (values.password.length < 8) nextErrors.password = 'Password minimal 8 karakter.';
+    else if (values.password.length > 72) nextErrors.password = 'Password maksimal 72 karakter.';
+    if (!values.confirmPassword) nextErrors.confirmPassword = 'Konfirmasi password wajib diisi.';
+    else if (values.confirmPassword !== values.password) {
+      nextErrors.confirmPassword = 'Konfirmasi password tidak sama.';
+    }
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  }
 
-    const nextErrors = validate(trimmedValues)
-    setFieldErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) return
-
-    setFormError(null)
-    setLoading(true)
-
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!validate()) return;
+    setFormError(null);
+    setLoading(true);
     try {
-      const session = await registerCustomer(trimmedValues)
-      saveCustomerSession(session)
-      setSuccess(true)
-      await new Promise((resolve) => setTimeout(resolve, 900))
-      navigate(next ?? '/', { replace: true, state: { registered: true } })
+      const result = await startCustomerEmailRegistration({
+        name: values.name,
+        email: values.email,
+        phoneE164: `${manualDial}${manualPhoneDigits}`,
+        password: values.password,
+      });
+      setPendingId(result.pendingId);
+      setDevOtp(result.devOtp ?? null);
+      setGoogleDial(manualDial);
+      setGooglePhoneDigits(manualPhoneDigits);
+      setOtpSource('manual');
+      beginOtpStage(result.expiresInSeconds, result.resendAfterSeconds);
     } catch (error) {
-      if (error instanceof AuthError) {
-        if (error.code === 'email-taken') {
-          setFieldErrors((current) => ({ ...current, email: error.message }))
-          setFormError('Email sudah terdaftar. Gunakan email lain atau masuk dengan akun Anda.')
-        } else if (error.code === 'validation') {
-          const serverErrors = mapServerFieldErrors(error.message)
-          setFieldErrors((current) => ({ ...current, ...serverErrors }))
-          if (Object.keys(serverErrors).length === 0) setFormError(error.message)
-        } else {
-          setFormError(error.message || 'Gagal mendaftar. Periksa koneksi lalu coba lagi.')
-        }
-      } else {
-        setFormError('Gagal mendaftar. Periksa koneksi lalu coba lagi.')
-      }
+      setFormError(error instanceof Error ? error.message : 'Gagal memulai pendaftaran.');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
+
+  function handleGoogleCredential(code: string) {
+    setFormError(null);
+    setGooglePhoneError(null);
+    setGoogleCode(code);
+    setGoogleStage('phone');
+  }
+
+  async function handleGooglePhoneSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!googlePhoneDigits) {
+      setGooglePhoneError('Nomor HP wajib diisi.');
+      return;
+    }
+    const validPhone =
+      googleDial === '+62'
+        ? /^8\d{8,11}$/.test(googlePhoneDigits)
+        : /^\d{6,14}$/.test(googlePhoneDigits);
+    if (!validPhone) {
+      setGooglePhoneError('Format nomor HP belum benar untuk kode negara ini.');
+      return;
+    }
+    if (!googleCode) {
+      setGooglePhoneError('Sesi Google sudah berakhir. Kembali lalu pilih akun Google lagi.');
+      return;
+    }
+    setGooglePhoneError(null);
+    setLoading(true);
+    try {
+      const result = await startCustomerGoogleRegistration({
+        code: googleCode,
+        phoneE164: `${googleDial}${googlePhoneDigits}`,
+      });
+      setPendingId(result.pendingId);
+      setDevOtp(result.devOtp ?? null);
+      setOtpSource('google');
+      beginOtpStage(result.expiresInSeconds, result.resendAfterSeconds);
+    } catch (error) {
+      setGooglePhoneError(
+        error instanceof Error ? error.message : 'Gagal memulai pendaftaran dengan Google.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function beginOtpStage(expiresInSeconds = 300, resendAfterSeconds = 30) {
+    setOtpInput('');
+    setOtpError(null);
+    setOtpSecondsLeft(expiresInSeconds);
+    setResendSeconds(resendAfterSeconds);
+    setGoogleStage('otp');
+  }
+
+  async function verifyOtp(code = otpInput) {
+    if (!pendingId || otpVerifying || code.length < 6) return;
+    if (otpSecondsLeft <= 0) {
+      setOtpError('Kode kedaluwarsa. Kirim ulang kode baru.');
+      return;
+    }
+    setOtpError(null);
+    setOtpVerifying(true);
+    try {
+      await verifyCustomerOtp({ pendingId, code });
+      // OTP benar = akun dibuat + sesi tersimpan (di lib). Tampilkan animasi
+      // pemrosesan singkat, lalu tirai menyapu ke beranda (atau tujuan `next`).
+      redirectAfterProcessing(nextPath, 'forward');
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'Kode yang kamu masukkan salah.');
+    } finally {
+      setOtpVerifying(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (resendSeconds > 0 || !pendingId || otpVerifying) return;
+    try {
+      const result = await resendCustomerOtp(pendingId);
+      setDevOtp(result.devOtp ?? null);
+      setOtpInput('');
+      setOtpError(null);
+      setOtpSecondsLeft(result.expiresInSeconds);
+      setResendSeconds(result.resendAfterSeconds);
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'Gagal mengirim ulang kode.');
+    }
+  }
+
+  function handleOtpBoxChange(index: number, raw: string) {
+    const digit = raw.replace(/\D/g, '').slice(-1);
+    const chars = Array.from({ length: 6 }, (_, i) => otpInput[i] ?? '');
+    chars[index] = digit;
+    setOtpInput(chars.join(''));
+    setOtpError(null);
+    if (digit && index < 5) {
+      document.getElementById(`otp-box-${index + 1}`)?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (googleStage !== 'otp') return;
+    const id = window.setInterval(() => {
+      setOtpSecondsLeft((value) => Math.max(0, value - 1));
+      setResendSeconds((value) => Math.max(0, value - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [googleStage]);
+
+  useEffect(() => {
+    if (googleStage === 'otp' && otpInput.length === 6) verifyOtp();
+  }, [otpInput, googleStage, otpSecondsLeft, otpVerifying]);
+
+  useEffect(() => {
+    if (getCustomerSession()) navigate(nextPath, { replace: true });
+    // Hanya sekali saat halaman dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const inputClass =
+    'h-11 w-full rounded-[10px] border border-[#E3DCCB] bg-white px-4 text-base text-[#1F1B16] placeholder:text-[#7B7266] focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/25 focus:outline-none';
+  const labelClass = 'mb-1.5 block text-[13px] font-medium text-[#5E554A]';
+  const errorText = (key: FieldKey) =>
+    errors[key] ? <p className="mt-2 text-[13px] font-medium text-red-600">{errors[key]}</p> : null;
+
+  const passwordField = (
+    <>
+      <div className="relative">
+        <input
+          id="register-password"
+          type={showPassword ? 'text' : 'password'}
+          autoComplete="new-password"
+          value={values.password}
+          onChange={(event) => updateField('password', event.target.value)}
+          placeholder="Minimal 8 karakter"
+          aria-invalid={Boolean(errors.password)}
+          className={`${inputClass} pr-14`}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((value) => !value)}
+          aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+          className="absolute top-1/2 right-2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-[#7B7266] transition-colors hover:bg-[#EFE9DF] hover:text-[#1F1B16]"
+        >
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+      {errorText('password')}
+      <p
+        className={`mt-1.5 flex items-center gap-1.5 text-[13px] font-medium ${
+          passwordOk ? 'text-emerald-700' : 'text-[#7B7266]'
+        }`}
+      >
+        {passwordOk ? <CheckCircle2 size={14} /> : <X size={14} />}
+        Password minimal 8 karakter
+      </p>
+    </>
+  );
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-5 md:px-8">
+    <>
+    <AuthShell
+      side="right"
+      wideForm
+      leavingDirection={leavingDirection}
+      enteringDirection={enteringDirection}
+      curtainLeavingLabel="Selamat datang di Lapaku"
+      previewImages={[
+        {
+          src: 'https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=1400&q=80',
+          seed: 'login-slide-kopi',
+          alt: 'Barista menyeduh kopi UMKM',
+        },
+        {
+          src: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1400&q=80',
+          seed: 'login-slide-rak',
+          alt: 'Rak pakaian toko UMKM',
+        },
+        {
+          src: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1400&q=80',
+          seed: 'login-slide-roti',
+          alt: 'Roti segar buatan UMKM',
+        },
+        {
+          src: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=1400&q=80',
+          seed: 'login-slide-pasar',
+          alt: 'Lapak sayur dan buah UMKM',
+        },
+      ]}
+    >
+      <div className="flex items-center justify-between gap-4">
+        <BrandWordmark className="h-8 w-auto" />
+        <p className="text-sm text-[#5E554A]">
+          Sudah punya akun?{' '}
           <Link
-            to="/"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            to={`/masuk?next=${encodeURIComponent(nextPath)}`}
+            onClick={(event) =>
+              startTransition(event, `/masuk?next=${encodeURIComponent(nextPath)}`, 'backward')
+            }
+            className="font-semibold text-[#0F766E] hover:underline"
           >
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-              <Store className="size-5" aria-hidden="true" />
-            </span>
-            <span className="text-lg font-semibold text-ink">Ratis</span>
+            Masuk
           </Link>
+        </p>
+      </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-muted sm:inline">Sudah punya akun?</span>
-            <Link
-              to="/masuk"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      <h1 className="mt-6 text-[28px] leading-tight font-semibold text-[#1F1B16]">
+        Buat{' '}
+        <span className="relative inline-block">
+          akun pelanggan
+          <svg
+            className="absolute -bottom-2 left-0 h-2.5 w-full text-[#C05621]"
+            viewBox="0 0 96 10"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              d="M2 6 Q 14 1 26 6 T 50 6 T 74 6 T 94 6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+      </h1>
+      <p className="mt-6 text-sm leading-relaxed text-[#5E554A]">
+        Gratis untuk pembeli, tanpa perlu membuat toko
+      </p>
+
+      {googleStage === 'phone' ? (
+        <div className="mt-8">
+          <h2 className="text-xl font-semibold text-[#1F1B16]">Tambahkan nomor HP</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#5E554A]">
+            Akun Google kamu sudah dipilih. Tambahkan nomor HP untuk menyelesaikan pendaftaran —
+            kode OTP akan dikirim via WhatsApp ke nomor ini.
+          </p>
+          <form className="mt-6" onSubmit={handleGooglePhoneSubmit} noValidate>
+            <div>
+              <label htmlFor="google-phone" className={labelClass}>
+                Nomor HP
+              </label>
+              <PhoneInput
+                id="google-phone"
+                dial={googleDial}
+                onDialChange={setGoogleDial}
+                digits={googlePhoneDigits}
+                onDigitsChange={(value) => {
+                  setGooglePhoneDigits(value);
+                  setGooglePhoneError(null);
+                }}
+                invalid={Boolean(googlePhoneError)}
+              />
+              {googlePhoneError ? (
+                <p className="mt-2 text-[13px] font-medium text-red-600">{googlePhoneError}</p>
+              ) : null}
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-[#0B3B34] text-base font-medium text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <LogIn className="size-4" aria-hidden="true" />
-              <span>Masuk</span>
-            </Link>
-          </div>
+              {loading ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" /> Memproses…
+                </>
+              ) : (
+                'Kirim Kode OTP'
+              )}
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={() => {
+              setGoogleStage('none');
+              setGoogleCode(null);
+              setGooglePhoneError(null);
+            }}
+            className="mt-4 text-sm font-semibold text-[#5E554A] transition-colors hover:text-[#1F1B16]"
+          >
+            Kembali ke form pendaftaran
+          </button>
         </div>
-      </header>
+      ) : googleStage === 'otp' ? (
+        <div className="mt-8">
+          <h2 className="text-xl font-semibold text-[#1F1B16]">Verifikasi nomor HP</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#5E554A]">
+            Masukkan kode 6 digit yang kami kirim via WhatsApp ke{' '}
+            <span className="font-semibold text-[#1F1B16]">
+              {googleDial} {googlePhoneDigits.slice(0, 3)}••••{googlePhoneDigits.slice(-4)}
+            </span>
+          </p>
 
-      <main className="relative flex flex-1 items-center overflow-hidden px-5 py-10 md:px-8">
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full text-line opacity-70">
-          <defs>
-            <pattern id="ratis-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#ratis-dot-grid)" />
-        </svg>
-
-        <div aria-hidden="true" className="pointer-events-none absolute -left-28 -top-28 size-80 rounded-full bg-primary-soft/60" />
-        <div aria-hidden="true" className="pointer-events-none absolute -left-16 -top-16 size-96 rounded-full border border-primary/15" />
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-12 left-12 size-24 rotate-12 rounded-xl border-2 border-primary/15" />
-        <div aria-hidden="true" className="pointer-events-none absolute right-16 top-16 size-16 -rotate-12 rounded-lg bg-primary-soft/50" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -right-24 size-96 rounded-full bg-primary-soft/50" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -right-12 size-80 rounded-full border border-primary/15" />
-
-        <div className="relative z-10 mx-auto grid w-full max-w-5xl grid-cols-1 items-center gap-6 lg:grid-cols-12">
-          <div className="relative lg:col-span-5">
-            <div aria-hidden="true" className="absolute inset-0 hidden translate-x-3 translate-y-3 rounded-2xl border border-primary/15 bg-primary-soft/70 lg:block" />
-            <section
-              aria-label="Keuntungan akun pelanggan Ratis"
-              className="relative overflow-hidden rounded-2xl border border-line bg-white shadow-sm"
-            >
-              <div className="relative border-b border-line bg-slate-100">
-                <img
-                  src="https://lh3.googleusercontent.com/aida/ALJJyrCMEF2mWmuz2XW8aO2ZG8AYiEFNoeDC9UI217IG5WeWoIBucTyIAjxBe9yJPzVqYMdW0XuxQfqnrZTcERNkxYbXk4fvAkAAeZoht3_rJkPKFHBi6cdxOsoaCCrzKLBgn8wPTm-cBWgimx-Qw7g7Y3E_wGJwxhELX7TnqCcQ_T4ke5C0_-OnjGcujkfW99zBEu51l8KX9qZAkoBmCHmQsNx1Udf6PsnFoNvLNSy3i9UtLjbJoKVL7Iunxq2qpQ"
-                  alt="Produk pilihan dari UMKM aktif di platform Ratis"
-                  className="h-48 w-full object-cover"
-                />
-              </div>
-
-              <div className="flex flex-col gap-4 p-6">
-                <div className="flex flex-col gap-1">
-                  <h1 className="text-balance text-lg font-semibold text-ink">
-                    Buat akun pelanggan dalam hitungan menit
-                  </h1>
-                  <p className="text-pretty text-xs text-muted">
-                    Akun langsung aktif tanpa perlu verifikasi admin dan tidak membuat toko.
+          {devOtp ? (
+            <div className="mt-5">
+              <p className="text-xs text-[#7B7266]">Contoh pesan WhatsApp (mode demo — Fonnte belum terhubung)</p>
+              <div className="mt-2 flex gap-3 rounded-2xl bg-[#E7F6EC] p-4 ring-1 ring-emerald-900/10">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700 ring-1 ring-emerald-900/10">
+                  <MessageCircle size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-emerald-950">Lapaku · WhatsApp</p>
+                  <p className="mt-1 text-sm text-emerald-950/80">
+                    Kode verifikasi kamu <span className="font-mono font-bold">{devOtp}</span>. Jangan bagikan
+                    kode ini ke siapa pun.
                   </p>
                 </div>
-
-                <ul className="flex flex-col gap-3 border-t border-line pt-3">
-                  {features.map(({ icon: Icon, title, description }) => (
-                    <li key={title} className="flex items-start gap-3">
-                      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                        <Icon className="size-4" aria-hidden="true" />
-                      </span>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-sm font-semibold text-ink">{title}</span>
-                        <span className="text-xs text-muted">{description}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-          </div>
-
-          <section aria-labelledby="register-heading" className="lg:col-span-7">
-            <div className="mx-auto w-full max-w-lg overflow-hidden rounded-2xl border border-line bg-white shadow-sm lg:ml-auto lg:mr-0">
-              <div className="h-1.5 w-full bg-primary" />
-              <div className="flex flex-col gap-5 p-6 md:p-8">
-                <header className="flex items-start gap-3">
-                  <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                    <UserCheck className="size-5" aria-hidden="true" />
-                  </span>
-                  <div className="flex flex-col gap-1">
-                    <h2 id="register-heading" className="text-2xl font-bold text-ink">Buat akun pelanggan</h2>
-                    <p className="text-xs text-muted">
-                      Khusus akun pembeli — tidak perlu membuat toko. Akun pelanggan tidak membuat toko.
-                    </p>
-                  </div>
-                </header>
-
-                <div
-                  id="register-error-alert"
-                  role="alert"
-                  className={`items-start gap-2 rounded-xl border border-red-500/30 bg-red-100 p-3 ${formError ? 'flex' : 'hidden'}`}
-                >
-                  <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
-                  <div className="flex flex-1 flex-col gap-2">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-sm font-semibold text-red-800">Gagal mendaftar</span>
-                      <span className="text-xs text-red-800">{formError}</span>
-                    </div>
-                    <div>
-                      <button
-                        id="register-retry-btn"
-                        type="button"
-                        disabled={loading}
-                        onClick={() => formRef.current?.requestSubmit()}
-                        className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        Coba lagi
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  role="status"
-                  className={`items-start gap-2 rounded-xl border border-green-500/30 bg-green-100 p-3 ${success ? 'flex' : 'hidden'}`}
-                >
-                  <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden="true" />
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-semibold text-green-800">Akun berhasil dibuat</span>
-                    <span className="text-xs text-green-800">Anda masuk otomatis. Mengarahkan Anda ke halaman berikutnya...</span>
-                  </div>
-                </div>
-
-                <form id="register-form" ref={formRef} onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="register-name" className="text-sm font-semibold text-ink">Nama lengkap</label>
-                    <div className="relative flex items-center">
-                      <User className="pointer-events-none absolute left-3 size-4 text-muted" aria-hidden="true" />
-                      <input
-                        id="register-name"
-                        name="name"
-                        type="text"
-                        autoComplete="name"
-                        autoFocus
-                        required
-                        minLength={2}
-                        maxLength={100}
-                        placeholder="Contoh: Budi Santoso"
-                        value={values.name}
-                        onChange={(event) => updateField('name', event.target.value)}
-                        aria-invalid={Boolean(fieldErrors.name)}
-                        aria-describedby={fieldErrors.name ? 'register-name-error' : undefined}
-                        className={`${inputBaseClass} pl-9 pr-3 ${borderClass(Boolean(fieldErrors.name))}`}
-                      />
-                    </div>
-                    {fieldErrors.name && (
-                      <span id="register-name-error" className="text-xs text-red-600">{fieldErrors.name}</span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="flex flex-col gap-1">
-                      <label htmlFor="register-email" className="text-sm font-semibold text-ink">Email</label>
-                      <div className="relative flex items-center">
-                        <Mail className="pointer-events-none absolute left-3 size-4 text-muted" aria-hidden="true" />
-                        <input
-                          id="register-email"
-                          name="email"
-                          type="email"
-                          autoComplete="email"
-                          required
-                          placeholder="nama@email.com"
-                          value={values.email}
-                          onChange={(event) => updateField('email', event.target.value)}
-                          onBlur={(event) => {
-                            const normalized = event.target.value.trim().toLowerCase()
-                            updateField('email', normalized)
-                            clearFieldError('email')
-                          }}
-                          aria-invalid={Boolean(fieldErrors.email)}
-                          aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
-                          className={`${inputBaseClass} pl-9 pr-3 ${borderClass(Boolean(fieldErrors.email))}`}
-                        />
-                      </div>
-                      {fieldErrors.email && (
-                        <span id="register-email-error" className="text-xs text-red-600">{fieldErrors.email}</span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <label htmlFor="register-phone" className="text-sm font-semibold text-ink">Nomor HP</label>
-                      <div className="relative flex items-center">
-                        <Phone className="pointer-events-none absolute left-3 size-4 text-muted" aria-hidden="true" />
-                        <input
-                          id="register-phone"
-                          name="phone"
-                          type="tel"
-                          autoComplete="tel"
-                          required
-                          minLength={8}
-                          maxLength={20}
-                          placeholder="081234567890"
-                          value={values.phone}
-                          onChange={(event) => updateField('phone', event.target.value)}
-                          aria-invalid={Boolean(fieldErrors.phone)}
-                          aria-describedby={fieldErrors.phone ? 'register-phone-error' : undefined}
-                          className={`${inputBaseClass} pl-9 pr-3 ${borderClass(Boolean(fieldErrors.phone))}`}
-                        />
-                      </div>
-                      {fieldErrors.phone && (
-                        <span id="register-phone-error" className="text-xs text-red-600">{fieldErrors.phone}</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="register-password" className="text-sm font-semibold text-ink">Password</label>
-                    <div className="relative flex items-center">
-                      <Lock className="pointer-events-none absolute left-3 size-4 text-muted" aria-hidden="true" />
-                      <input
-                        id="register-password"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        minLength={8}
-                        maxLength={72}
-                        placeholder="Minimal 8 karakter"
-                        value={values.password}
-                        onChange={(event) => updateField('password', event.target.value)}
-                        aria-invalid={Boolean(fieldErrors.password)}
-                        aria-describedby={`register-password-hint${fieldErrors.password ? ' register-password-error' : ''}`}
-                        className={`${inputBaseClass} pl-9 pr-11 ${borderClass(Boolean(fieldErrors.password))}`}
-                      />
-                      <button
-                        id="toggle-register-password"
-                        type="button"
-                        onClick={() => setShowPassword((current) => !current)}
-                        aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                        aria-pressed={showPassword}
-                        className="absolute right-0 inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
-                      </button>
-                    </div>
-                    <span id="register-password-hint" className="text-xs text-muted">
-                      Gunakan 8–72 karakter agar akun tetap aman.
-                    </span>
-                    {fieldErrors.password && (
-                      <span id="register-password-error" className="text-xs text-red-600">{fieldErrors.password}</span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="register-confirm-password" className="text-sm font-semibold text-ink">Konfirmasi password</label>
-                    <div className="relative flex items-center">
-                      <Lock className="pointer-events-none absolute left-3 size-4 text-muted" aria-hidden="true" />
-                      <input
-                        id="register-confirm-password"
-                        name="confirmPassword"
-                        type={showConfirmPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        placeholder="Ulangi password Anda"
-                        value={values.confirmPassword}
-                        onChange={(event) => updateField('confirmPassword', event.target.value)}
-                        aria-invalid={Boolean(fieldErrors.confirmPassword)}
-                        aria-describedby={fieldErrors.confirmPassword ? 'register-confirm-error' : undefined}
-                        className={`${inputBaseClass} pl-9 pr-11 ${borderClass(Boolean(fieldErrors.confirmPassword))}`}
-                      />
-                      <button
-                        id="toggle-register-confirm-password"
-                        type="button"
-                        onClick={() => setShowConfirmPassword((current) => !current)}
-                        aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
-                        aria-pressed={showConfirmPassword}
-                        className="absolute right-0 inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        {showConfirmPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
-                      </button>
-                    </div>
-                    {fieldErrors.confirmPassword && (
-                      <span id="register-confirm-error" className="text-xs text-red-600">{fieldErrors.confirmPassword}</span>
-                    )}
-                  </div>
-
-                  <button
-                    id="register-submit-btn"
-                    type="submit"
-                    disabled={loading || success}
-                    className="mt-1 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-80"
-                  >
-                    {(loading || success) && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-                    <span id="register-btn-label">{loading || success ? 'Mendaftar...' : 'Daftar'}</span>
-                  </button>
-                </form>
-
-                <footer className="border-t border-line pt-4 text-center text-xs text-muted">
-                  <p>
-                    Sudah punya akun?{' '}
-                    <Link to="/masuk" className="rounded-lg font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                      Masuk
-                    </Link>
-                  </p>
-                </footer>
               </div>
             </div>
-          </section>
+          ) : null}
+
+          <form
+            className="mt-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              verifyOtp();
+            }}
+            noValidate
+          >
+            <div
+              className="flex gap-2"
+              onPaste={(event) => {
+                const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+                if (pasted) {
+                  event.preventDefault();
+                  setOtpInput(pasted);
+                  setOtpError(null);
+                }
+              }}
+            >
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <input
+                  key={index}
+                  id={`otp-box-${index}`}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  aria-label={`Digit OTP ke-${index + 1}`}
+                  value={otpInput[index] ?? ''}
+                  onChange={(event) => handleOtpBoxChange(index, event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Backspace' && !otpInput[index] && index > 0) {
+                      document.getElementById(`otp-box-${index - 1}`)?.focus();
+                    }
+                  }}
+                  className={`h-14 min-w-0 flex-1 rounded-[10px] border bg-white text-center font-mono text-xl font-semibold text-[#1F1B16] outline-none focus:ring-2 ${
+                    otpError
+                      ? 'border-red-300 focus:border-red-400 focus:ring-red-100'
+                      : 'border-[#E3DCCB] focus:border-[#0F766E] focus:ring-[#0F766E]/25'
+                  }`}
+                />
+              ))}
+            </div>
+
+            {otpError ? (
+              <p role="alert" className="mt-3 text-[13px] font-medium text-red-600">
+                {otpError}
+              </p>
+            ) : null}
+
+            <div className="mt-4 flex items-center justify-between gap-4 text-[13px]">
+              <span className={`font-mono tabular-nums ${otpSecondsLeft === 0 ? 'text-red-600' : 'text-[#7B7266]'}`}>
+                Berlaku {Math.floor(otpSecondsLeft / 60)}:{String(otpSecondsLeft % 60).padStart(2, '0')}
+              </span>
+              <button
+                type="button"
+                onClick={resendOtp}
+                disabled={resendSeconds > 0}
+                className="font-semibold text-[#0F766E] transition-colors hover:text-[#115E59] disabled:cursor-not-allowed disabled:text-[#9AA79D]"
+              >
+                {resendSeconds > 0 ? `Kirim ulang (${resendSeconds}d)` : 'Kirim ulang kode'}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={otpVerifying || otpInput.length < 6 || otpSecondsLeft <= 0}
+              className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-[#0B3B34] text-base font-medium text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {otpVerifying ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" /> Memverifikasi…
+                </>
+              ) : (
+                'Verifikasi'
+              )}
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGoogleStage(otpSource === 'manual' ? 'none' : 'phone');
+              setOtpError(null);
+            }}
+            className="mt-4 text-sm font-semibold text-[#5E554A] transition-colors hover:text-[#1F1B16]"
+          >
+            {otpSource === 'manual' ? 'Kembali ke form pendaftaran' : 'Kembali ke nomor HP'}
+          </button>
         </div>
-      </main>
-    </div>
-  )
+      ) : (
+        <>
+          {formError ? (
+            <p
+              role="alert"
+              className="mt-6 flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"
+            >
+              <AlertCircle size={17} className="mt-0.5 shrink-0" /> {formError}
+            </p>
+          ) : null}
+
+          <div className="mt-6">
+            <GoogleButton
+              label="Daftar dengan Google"
+              mode="register"
+              variant="custom"
+              loading={loading}
+              onCredential={handleGoogleCredential}
+              onUnavailable={() =>
+                setFormError(
+                  'Layanan Google tidak dapat dimuat saat ini. Periksa koneksi internet lalu coba lagi, atau daftar dengan email.',
+                )
+              }
+            />
+          </div>
+
+          <div className="my-5 flex items-center gap-3" aria-hidden="true">
+            <span className="h-px flex-1 bg-[#E3DCCB]" />
+            <span className="text-[13px] text-[#7B7266]">atau dengan email</span>
+            <span className="h-px flex-1 bg-[#E3DCCB]" />
+          </div>
+
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-4">
+            <div>
+              <label htmlFor="register-name" className={labelClass}>
+                Nama lengkap
+              </label>
+              <input
+                id="register-name"
+                type="text"
+                autoComplete="name"
+                value={values.name}
+                onChange={(event) => updateField('name', event.target.value)}
+                placeholder="Nama kamu"
+                aria-invalid={Boolean(errors.name)}
+                className={inputClass}
+              />
+              {errorText('name')}
+            </div>
+
+            <div>
+              <label htmlFor="register-email" className={labelClass}>
+                Email
+              </label>
+              <input
+                id="register-email"
+                type="email"
+                autoComplete="email"
+                value={values.email}
+                onChange={(event) => updateField('email', event.target.value)}
+                placeholder="nama@email.com"
+                aria-invalid={Boolean(errors.email)}
+                className={inputClass}
+              />
+              {errorText('email')}
+            </div>
+              </div>
+              <div className="space-y-4">
+            <div>
+              <label htmlFor="register-phone" className={labelClass}>
+                Nomor HP
+              </label>
+              <PhoneInput
+                id="register-phone"
+                dial={manualDial}
+                onDialChange={setManualDial}
+                digits={manualPhoneDigits}
+                onDigitsChange={(value) => {
+                  setManualPhoneDigits(value);
+                  setErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
+                invalid={Boolean(errors.phone)}
+              />
+              {errorText('phone')}
+            </div>
+
+            <div>
+              <label htmlFor="register-password" className={labelClass}>
+                Password
+              </label>
+              {passwordField}
+            </div>
+
+            <div>
+              <label htmlFor="register-confirm" className={labelClass}>
+                Konfirmasi password
+              </label>
+              <div className="relative">
+                <input
+                  id="register-confirm"
+                  type={showConfirm ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={values.confirmPassword}
+                  onChange={(event) => updateField('confirmPassword', event.target.value)}
+                  placeholder="Ulangi password"
+                  aria-invalid={Boolean(errors.confirmPassword)}
+                  className={`${inputClass} pr-14`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((value) => !value)}
+                  aria-label={showConfirm ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                  className="absolute top-1/2 right-2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-[#7B7266] transition-colors hover:bg-[#EFE9DF] hover:text-[#1F1B16]"
+                >
+                  {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+              {errorText('confirmPassword')}
+            </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-[#0B3B34] text-base font-medium text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" /> Memproses…
+                </>
+              ) : (
+                'Daftar'
+              )}
+            </button>
+          </form>
+        </>
+      )}
+    </AuthShell>
+    <AuthProcessingOverlay
+      open={processing}
+      fading={Boolean(leavingDirection)}
+      label="Menyelesaikan pendaftaranmu…"
+    />
+    </>
+  );
 }

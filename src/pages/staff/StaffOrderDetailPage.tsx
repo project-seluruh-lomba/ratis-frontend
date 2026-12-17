@@ -227,6 +227,26 @@ export default function StaffOrderDetailPage() {
     }
   }
 
+  async function markOrderPaid() {
+    if (!order || readOnly || busy) return
+    setBusy(true)
+    try {
+      const updated = await staffApi.markOrderPaid(order.id)
+      setOrder(updated)
+      showToast(`Pembayaran pesanan ${order.code} ditandai lunas.`)
+      window.dispatchEvent(new Event('ratis:staff-data-changed'))
+    } catch (err: any) {
+      if (err?.statusCode === 409) {
+        showToast('Pembayaran pesanan ini sudah tercatat. Memuat ulang detail pesanan.', 'info')
+        await loadOrder()
+      } else {
+        showToast(err?.userMessage || 'Gagal menandai pembayaran lunas.', 'danger')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function confirmCancel(reason: string) {
     if (!order || readOnly) return
     try {
@@ -624,6 +644,18 @@ export default function StaffOrderDetailPage() {
                 Aksi Pesanan
               </h2>
             </div>
+
+            {isActionable && ['belum', 'menunggu', 'gagal'].includes(order.paymentStatus) && (
+              <button
+                type="button"
+                disabled={readOnly || busy}
+                onClick={() => void markOrderPaid()}
+                className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[12px] font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCircle2 className="size-4" />
+                {busy ? 'Menyimpan...' : 'Tandai Sudah Dibayar'}
+              </button>
+            )}
 
             {order.status === 'pending' && (
               <Link

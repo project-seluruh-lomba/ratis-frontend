@@ -1,628 +1,441 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useQueries } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Check, Minus, Plus, ShoppingBag, TicketPercent, Trash2 } from 'lucide-react';
+import CustomerShell from '../../components/customer/CustomerShell';
+import { ProductCard, ProductImage, formatRupiah, getFlashSale } from '../../components/customer/ui';
 import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  ChevronRight,
-  Info,
-  Layers,
-  Loader2,
-  Minus,
-  PackageX,
-  Plus,
-  Receipt,
-  ShoppingCart,
-  Store,
-  TriangleAlert,
-  Trash2,
-  X,
-} from 'lucide-react'
-import { publicShopsApi } from '../../lib/api/services'
-import type { PublicShopDetail, PublicShopProduct } from '../../lib/api/types'
-import { getCustomerSession } from '../../lib/customer-auth'
-import {
-  CART_CHANGE_EVENT,
-  clearShopCart,
-  getCartItemCount,
-  readCart,
-  removeCartItem,
-  setCartItemQuantity,
-  type CartItem,
-  type CartShopGroup,
-} from '../../lib/cart'
-import { computeProductPricing } from '../../lib/pricing'
-import CustomerFooter from '../../components/customer/CustomerFooter'
-import NotificationBell from '../../components/customer/NotificationBell'
-import CustomerProfileBox from '../../components/customer/CustomerProfileBox'
+  CUSTOMER_CART_UPDATED_EVENT,
+  MAX_QUANTITY_PER_PRODUCT,
+  getCustomerCart,
+  removeCustomerCartItems,
+  saveCheckoutSelection,
+  removeCustomerFromCart,
+  updateCustomerCartQuantity,
+  type CustomerCartItem,
+} from '../../lib/customer/cart';
+import { fetchAllPublicProducts } from '../../lib/customer/public-catalog';
+import { getCustomerSession } from '../../lib/customer-auth';
+import type { DemoProduct } from '../../lib/customer/demo-data';
 
-const PLACEHOLDER_PRODUCT = '/placeholder-product.svg'
-const MAX_QTY = 99
+type CartLine = {
+  product: DemoProduct;
+  flashSale: ReturnType<typeof getFlashSale>;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+  maxQty: number;
+};
 
-function formatRupiah(value: number): string {
-  return `Rp${value.toLocaleString('id-ID')}`
-}
-
-function apiOrigin(): string {
-  const base = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
-  return base.replace(/\/api\/?$/, '')
-}
-
-function resolveImageUrl(url: string | null | undefined, placeholder: string): string {
-  if (!url) return placeholder
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/') || url.startsWith('data:')) return url
-  return `${apiOrigin()}/uploads/${url}`.replace(/([^:]\/)\/+/g, '$1')
-}
-
-function onImageError(event: React.SyntheticEvent<HTMLImageElement>, placeholder: string) {
-  const img = event.currentTarget
-  if (img.src.endsWith(placeholder)) return
-  img.src = placeholder
-}
-
-type ValidatedItem = {
-  item: CartItem
-  product: PublicShopProduct | null
-  valid: boolean
-  currentPrice: number
-  originalPrice: number
-  stockUnit: string
-  maxStock: number
-  orderableQty: number
-  priceChanged: boolean
-  stockChanged: boolean
-  lowStock: boolean
-  outOfStock: boolean
-  subtotal: number
-  warning: string | null
-}
-
-type ValidatedGroup = {
-  shopSlug: string
-  shopName: string
-  shop: PublicShopDetail | null
-  shopValid: boolean
-  loading: boolean
-  error: boolean
-  items: ValidatedItem[]
-  shopTotal: number
-}
-
-const noop = () => {}
-
-const DUMMY_GROUPS: ValidatedGroup[] = [
-  {
-    shopSlug: 'kopi-nusantara',
-    shopName: 'Kopi Nusantara',
-    shop: { id: 'dummy-kopi', name: 'Kopi Nusantara', slug: 'kopi-nusantara', description: null, address: 'Jl. Melati No. 14, Bandung', products: [] },
-    shopValid: true,
-    loading: false,
-    error: false,
-    shopTotal: 53000,
-    items: [
-      {
-        item: { productId: 'kopi-susu-250', name: 'Kopi Susu Gula Aren 250ml', price: 18000, quantity: 2, stockUnit: 'botol', stock: 12, imageUrl: null },
-        product: null, valid: true, currentPrice: 18000, originalPrice: 18000, stockUnit: 'botol', maxStock: 12, orderableQty: 2,
-        priceChanged: false, stockChanged: false, lowStock: false, outOfStock: false, subtotal: 36000, warning: null,
-      },
-      {
-        item: { productId: 'roti-sisir', name: 'Roti Sisir Mentega', price: 17000, quantity: 1, stockUnit: 'kotak', stock: 9, imageUrl: null },
-        product: null, valid: true, currentPrice: 17000, originalPrice: 20000, stockUnit: 'kotak', maxStock: 9, orderableQty: 1,
-        priceChanged: true, stockChanged: false, lowStock: false, outOfStock: false, subtotal: 17000,
-        warning: 'Harga produk diperbarui oleh toko dari Rp20.000 menjadi Rp17.000.',
-      },
-    ],
-  },
-  {
-    shopSlug: 'dapur-sari',
-    shopName: 'Dapur Sari',
-    shop: { id: 'dummy-dapur', name: 'Dapur Sari', slug: 'dapur-sari', description: null, address: 'Jl. Anggrek No. 8, Bandung', products: [] },
-    shopValid: true,
-    loading: false,
-    error: false,
-    shopTotal: 35000,
-    items: [
-      {
-        item: { productId: 'kue-tradisional', name: 'Paket Kue Tradisional 10 pcs', price: 35000, quantity: 1, stockUnit: 'kotak', stock: 2, imageUrl: null },
-        product: null, valid: true, currentPrice: 35000, originalPrice: 35000, stockUnit: 'kotak', maxStock: 2, orderableQty: 1,
-        priceChanged: false, stockChanged: false, lowStock: true, outOfStock: false, subtotal: 35000, warning: 'Stok menipis: 2 kotak.',
-      },
-      {
-        item: { productId: 'klepon-gula', name: 'Klepon Gula Merah', price: 15000, quantity: 1, stockUnit: 'pcs', stock: 0, imageUrl: null },
-        product: null, valid: true, currentPrice: 15000, originalPrice: 15000, stockUnit: 'pcs', maxStock: 0, orderableQty: 0,
-        priceChanged: false, stockChanged: false, lowStock: false, outOfStock: true, subtotal: 0, warning: 'Stok habis. Item ini tidak ikut dihitung.',
-      },
-    ],
-  },
-]
-
-type ConfirmState =
-  | { kind: 'item'; shopSlug: string; productId: string; name: string }
-  | { kind: 'shop'; shopSlug: string; shopName: string }
-  | null
+type CartGroup = {
+  shopId: string;
+  shopName: string;
+  shopImage: string;
+  lines: CartLine[];
+};
 
 export default function CustomerCartPage() {
-  const navigate = useNavigate()
-  const [groups, setGroups] = useState<CartShopGroup[]>(() => readCart())
-  const [cartCount, setCartCount] = useState(() => getCartItemCount())
-  const [confirm, setConfirm] = useState<ConfirmState>(null)
-
-  function reloadCart() {
-    setGroups(readCart())
-    setCartCount(getCartItemCount())
-  }
+  const navigate = useNavigate();
+  const [items, setItems] = useState<CustomerCartItem[]>(() => getCustomerCart());
+  const [unselectedIds, setUnselectedIds] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
-    const sync = () => reloadCart()
-    sync()
-    window.addEventListener(CART_CHANGE_EVENT, sync)
-    window.addEventListener('storage', sync)
-    window.addEventListener('focus', sync)
+    const refresh = () => setItems(getCustomerCart());
+    window.addEventListener(CUSTOMER_CART_UPDATED_EVENT, refresh);
+    window.addEventListener('storage', refresh);
     return () => {
-      window.removeEventListener(CART_CHANGE_EVENT, sync)
-      window.removeEventListener('storage', sync)
-      window.removeEventListener('focus', sync)
-    }
-  }, [])
+      window.removeEventListener(CUSTOMER_CART_UPDATED_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
 
-  const session = getCustomerSession()
+  // Harga/stok terbaru dari API publik — keranjang lokal hanya menyimpan id + jumlah.
+  const productsQuery = useQuery({
+    queryKey: ['public-products'],
+    queryFn: () => fetchAllPublicProducts(),
+  });
+  const allProducts = productsQuery.data ?? [];
 
-  const shopQueries = useQueries({
-    queries: groups.map((group) => ({
-      queryKey: ['public-shop', group.shopSlug],
-      queryFn: () => publicShopsApi.detail(group.shopSlug),
-      staleTime: 0,
-      retry: 1,
-    })),
-  })
+  const lines = useMemo<CartLine[]>(
+    () =>
+      items.flatMap((item) => {
+        const product = allProducts.find((candidate) => candidate.id === item.productId);
+        if (!product) return [];
+        const flashSale = getFlashSale(product);
+        const unitPrice = flashSale ? flashSale.salePrice : product.price;
+        return [
+          {
+            product,
+            flashSale,
+            unitPrice,
+            quantity: item.quantity,
+            lineTotal: unitPrice * item.quantity,
+            maxQty: Math.min(MAX_QUANTITY_PER_PRODUCT, product.stock),
+          },
+        ];
+      }),
+    [items, allProducts],
+  );
 
-  const validatedGroups: ValidatedGroup[] = useMemo(() => {
-    return groups.map((group, index) => {
-      const query = shopQueries[index]
-      const shop = (query?.data as PublicShopDetail | undefined) ?? null
-      const loading = Boolean(query?.isPending || query?.isFetching)
-      const error = Boolean(query?.isError)
-      const shopValid = Boolean(shop) && !error
-
-      const items: ValidatedItem[] = group.items.map((item) => {
-        const product = shop?.products?.find((p) => p.id === item.productId) ?? null
-        const valid = shopValid && Boolean(product)
-        const stockUnit = product?.stockUnit ?? item.stockUnit ?? 'pcs'
-
-        let currentPrice = item.price
-        let originalPrice = item.price
-        if (product) {
-          const pricing = computeProductPricing(product)
-          currentPrice = pricing.discountedPrice
-          originalPrice = pricing.originalPrice
-        }
-
-        const maxStock = product ? Math.max(0, product.stock) : 0
-        const orderableQty = valid ? Math.max(0, Math.min(item.quantity, maxStock, MAX_QTY)) : 0
-        const priceChanged = valid && currentPrice !== item.price
-        const stockChanged = valid && maxStock !== (item.stock ?? maxStock)
-        const outOfStock = !valid || maxStock <= 0
-        const lowStock = valid && maxStock > 0 && maxStock <= (product?.minStock ?? 5)
-        const quantityExceedsStock = valid && item.quantity > maxStock
-        const canFulfill = valid && item.quantity >= 1 && item.quantity <= maxStock
-        const subtotal = canFulfill ? item.quantity * currentPrice : 0
-
-        let warning: string | null = null
-        if (!valid) {
-          warning = shopValid ? 'Produk tidak dijual lagi. Item ini tidak ikut dihitung.' : 'Toko tidak aktif / tidak ditemukan. Item ini tidak ikut dihitung.'
-        } else if (outOfStock) {
-          warning = 'Stok habis. Item ini tidak ikut dihitung.'
-        } else if (quantityExceedsStock) {
-          warning = `Stok hanya tersisa ${maxStock} ${stockUnit}. Kurangi jumlah untuk memesan.`
-        } else if (priceChanged) {
-          warning = `Harga produk diperbarui oleh toko dari ${formatRupiah(item.price)} menjadi ${formatRupiah(currentPrice)}.`
-        } else if (stockChanged) {
-          warning = `Stok diperbarui. Sekarang tersedia ${maxStock} ${stockUnit}.`
-        } else if (lowStock) {
-          warning = `Stok menipis: ${maxStock} ${stockUnit}.`
-        }
-
-        return {
-          item,
-          product,
-          valid,
-          currentPrice,
-          originalPrice,
-          stockUnit,
-          maxStock,
-          orderableQty,
-          priceChanged,
-          stockChanged,
-          lowStock,
-          outOfStock,
-          subtotal,
-          warning,
-        }
-      })
-
-      const shopTotal = items.reduce((sum, it) => sum + it.subtotal, 0)
-
-      return {
-        shopSlug: group.shopSlug,
-        shopName: shop?.name ?? group.shopName,
-        shop,
-        shopValid,
-        loading,
-        error,
-        items,
-        shopTotal,
+  // Stok bisa turun sejak produk dimasukkan: clamp jumlah tersimpan ke batas terbaru
+  // (1–99 & stok) supaya subtotal di sini sama dengan yang dikirim ke checkout/server.
+  useEffect(() => {
+    for (const line of lines) {
+      if (line.maxQty > 0 && line.quantity > line.maxQty) {
+        updateCustomerCartQuantity(line.product.id, line.maxQty, line.maxQty);
       }
-    })
-  }, [groups, shopQueries])
-
-  const orderableGroups = useMemo(() => {
-    return validatedGroups.filter((g) => g.items.some((it) => it.subtotal > 0))
-  }, [validatedGroups])
-
-  const summaryShopCount = orderableGroups.length
-  const summaryItemCount = orderableGroups.reduce(
-    (sum, g) => sum + g.items.reduce((s, it) => s + (it.subtotal > 0 ? it.item.quantity : 0), 0),
-    0,
-  )
-  const grandTotal = orderableGroups.reduce((sum, g) => sum + g.shopTotal, 0)
-
-  const isEmpty = groups.length === 0 || groups.every((g) => g.items.length === 0)
-  const anyLoading = shopQueries.some((q) => q.isPending || q.isFetching)
-
-  const displayShopCount = isEmpty ? DUMMY_GROUPS.length : summaryShopCount
-  const displayItemCount = isEmpty
-    ? DUMMY_GROUPS.reduce((sum, g) => sum + g.items.filter((it) => it.subtotal > 0).reduce((s, it) => s + it.item.quantity, 0), 0)
-    : summaryItemCount
-  const displayTotal = isEmpty ? DUMMY_GROUPS.reduce((sum, g) => sum + g.shopTotal, 0) : grandTotal
-
-  function handleQty(shopSlug: string, productId: string, quantity: number) {
-    setCartItemQuantity(shopSlug, productId, quantity)
-    reloadCart()
-  }
-
-  function handleCheckout(shopSlug: string) {
-    const target = `/pelanggan/checkout/${shopSlug}`
-    if (!session) {
-      navigate(`/masuk?next=${encodeURIComponent(target)}`)
-      return
     }
-    navigate(target)
+  }, [lines]);
+
+  // Dikelompokkan per toko — tiap toko jadi kotak sendiri, bukan satu daftar.
+  const groups = useMemo<CartGroup[]>(() => {
+    const byShop = new Map<string, CartGroup>();
+    for (const line of lines) {
+      const shopId = line.product.shopId;
+      const group =
+        byShop.get(shopId) ??
+        {
+          shopId,
+          shopName: line.product.shopName,
+          shopImage: line.product.image,
+          lines: [],
+        };
+      group.lines.push(line);
+      byShop.set(shopId, group);
+    }
+    return [...byShop.values()];
+  }, [lines]);
+
+  const isSelected = (productId: string) => !unselectedIds.has(productId);
+  const selectedLines = lines.filter((line) => isSelected(line.product.id));
+  const selectedSubtotal = selectedLines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const selectedQuantity = selectedLines.reduce((sum, line) => sum + line.quantity, 0);
+
+  // Rekomendasi tetap ditampilkan walau produknya sudah masuk keranjang —
+  // tombol "+ Keranjang" di kartunya bisa ditekan lagi untuk menambah jumlah.
+  const recommendations = allProducts.slice(0, 8);
+  const allSelected = lines.length > 0 && selectedLines.length === lines.length;
+
+  function toggleItem(productId: string) {
+    setUnselectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
   }
 
-  function runConfirm() {
-    if (!confirm) return
-    if (confirm.kind === 'item') removeCartItem(confirm.shopSlug, confirm.productId)
-    else clearShopCart(confirm.shopSlug)
-    setConfirm(null)
-    reloadCart()
+  function toggleAll() {
+    setUnselectedIds(
+      allSelected ? new Set(lines.map((line) => line.product.id)) : new Set<string>(),
+    );
+  }
+
+  function toggleShop(group: CartGroup) {
+    const groupAllSelected = group.lines.every((line) => isSelected(line.product.id));
+    setUnselectedIds((prev) => {
+      const next = new Set(prev);
+      for (const line of group.lines) {
+        if (groupAllSelected) next.add(line.product.id);
+        else next.delete(line.product.id);
+      }
+      return next;
+    });
+  }
+
+  function handleCheckout() {
+    saveCheckoutSelection(selectedLines.map((line) => line.product.id));
+    // Checkout wajib login (PRD): tamu diarahkan masuk dulu, keranjang lokal tetap tersimpan.
+    if (!getCustomerSession()) {
+      navigate(`/masuk?next=${encodeURIComponent('/checkout')}`);
+      return;
+    }
+    navigate('/checkout');
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
-      <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
-          <Link to="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-              <Store className="size-5" aria-hidden="true" />
+    <CustomerShell>
+      <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-10">
+        <h1 className="font-display text-2xl font-semibold text-[#17231F] md:text-3xl">Keranjang</h1>
+
+        {productsQuery.isLoading && items.length > 0 ? (
+          <p className="mt-6 text-sm text-[#68766E]" role="status">
+            Memuat isi keranjang…
+          </p>
+        ) : productsQuery.isError && items.length > 0 ? (
+          <p className="mt-6 text-sm text-[#68766E]">
+            Produk di keranjang gagal dimuat dari server.{' '}
+            <button type="button" onClick={() => void productsQuery.refetch()} className="font-bold text-[#0F766E] hover:underline">
+              Coba lagi
+            </button>
+          </p>
+        ) : lines.length === 0 ? (
+          <div className="mt-6 flex flex-col items-center rounded-2xl bg-white px-6 py-14 text-center ring-1 ring-[#E6DCCB]">
+            <span className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#F1E8D8] text-[#0B3B34]">
+              <ShoppingBag size={28} aria-hidden="true" />
             </span>
-            <span className="text-lg font-semibold text-ink">Ratis</span>
-          </Link>
-          <nav aria-label="Navigasi utama" className="flex items-center gap-2">
+            <h2 className="mt-4 text-lg font-bold text-[#17231F]">Keranjangmu masih kosong</h2>
+            <p className="mt-1 max-w-sm text-sm leading-relaxed text-[#68766E]">
+              Produk yang kamu tambahkan dari halaman detail akan muncul di sini.
+            </p>
             <Link
-              to="/keranjang"
-              aria-current="page"
-              aria-label={`Keranjang saat ini, ${cartCount} item`}
-              className="relative inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              to="/"
+              className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
             >
-              <ShoppingCart className="size-5" aria-hidden="true" />
-              <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-green-700 px-1 text-xs font-semibold tabular-nums text-white">
-                {isEmpty ? displayItemCount : cartCount > 99 ? '99+' : cartCount}
-              </span>
+              Mulai Belanja <ArrowRight size={16} aria-hidden="true" />
             </Link>
-            <NotificationBell />
-            <CustomerProfileBox />
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative flex-1 w-full overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[280px] overflow-hidden border-b border-line bg-white">
-          <svg className="absolute inset-0 size-full text-line opacity-60">
-            <defs>
-              <pattern id="cart-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#cart-dot-grid)" />
-          </svg>
-          <div className="absolute -left-20 -top-24 size-72 rounded-full bg-primary-soft/55" />
-          <div className="absolute -right-16 -top-20 size-80 rounded-full bg-primary-soft/60" />
-          <div className="absolute bottom-6 left-12 size-14 rotate-12 rounded-xl border-2 border-primary/15" />
-          <div className="absolute -bottom-20 right-24 size-56 rounded-full border border-primary/15" />
-        </div>
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 size-80 rounded-full bg-primary-soft/35" />
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-16 left-8 hidden size-20 -rotate-12 rounded-xl border-2 border-primary/15 lg:block" />
-
-        <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-6 px-5 py-6 md:px-8">
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-              <div className="flex flex-col gap-1">
-                <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-slate-600">
-                  <Link to="/" className="rounded hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Beranda</Link>
-                  <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-                  <span className="font-semibold text-ink" aria-current="page">Keranjang</span>
-                </nav>
-                <h1 className="text-balance text-2xl font-bold text-ink">Keranjang Belanja</h1>
-                <p className="text-pretty text-sm text-slate-600">
-                  Produk dikelompokkan per toko. Setiap toko diproses menjadi pesanan terpisah saat checkout.
-                </p>
-              </div>
-              <Link to="/" className={`${secondaryBtn} shrink-0 self-start sm:self-auto`}>
-                <ArrowLeft className="size-4" aria-hidden="true" /> Lanjut belanja
-              </Link>
-            </div>
-
-            <div aria-label="Tahapan pemesanan" className="inline-flex flex-wrap items-center gap-2 self-start rounded-2xl border border-line bg-slate-100/90 p-3">
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
-                <ShoppingCart className="size-3.5" aria-hidden="true" /> Tinjau keranjang
-              </span>
-              <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-slate-600">
-                <CheckCircle2 className="size-3.5 text-primary" aria-hidden="true" /> Checkout per toko
-              </span>
-              <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-slate-600">
-                <Store className="size-3.5 text-primary" aria-hidden="true" /> Bayar langsung ke toko
-              </span>
-            </div>
           </div>
-
-          {(
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-              <div className="flex flex-col gap-6 lg:col-span-8">
-                {(isEmpty ? DUMMY_GROUPS : validatedGroups).map((group) => (
-                  <CartGroup key={group.shopSlug} group={group} onQty={isEmpty ? noop : handleQty} onRemove={isEmpty ? noop : (sp, pid, name) => setConfirm({ kind: 'item', shopSlug: sp, productId: pid, name })} onClearShop={isEmpty ? noop : (sp, sn) => setConfirm({ kind: 'shop', shopSlug: sp, shopName: sn })} onCheckout={handleCheckout} />
-                ))}
-              </div>
-
-              <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-4">
-                <div className="relative">
-                  <div aria-hidden="true" className="absolute inset-0 hidden translate-x-2 translate-y-2 rounded-2xl border border-primary/15 bg-primary-soft/65 sm:block" />
-                  <section aria-labelledby="summary-heading" className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-                    <div className="flex items-center gap-2 border-b border-line bg-primary-soft/40 px-6 py-4">
-                      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-primary">
-                        <Receipt className="size-5" aria-hidden="true" />
-                      </span>
-                      <h2 id="summary-heading" className="text-lg font-semibold text-ink">Ringkasan Keranjang</h2>
-                    </div>
-                    <div className="flex flex-col gap-4 p-6">
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm text-muted">Jumlah toko aktif</span>
-                          <span className="text-sm font-semibold tabular-nums text-ink">{displayShopCount} toko</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm text-muted">Total item siap dipesan</span>
-                          <span className="text-sm font-semibold tabular-nums text-ink">{displayItemCount} item</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
-                          <span className="text-sm font-semibold text-ink">Estimasi total seluruh toko</span>
-                          <span className="text-lg font-bold tabular-nums text-primary">{formatRupiah(displayTotal)}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2 rounded-xl border border-line bg-slate-50 p-3">
-                        <Layers className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                        <div className="flex flex-col gap-1">
-                          <span className="text-xs font-semibold text-ink">Satu pesanan satu toko</span>
-                          <p className="text-xs text-slate-600">Klik tombol Checkout pada masing-masing kartu toko. Anda akan diminta masuk jika belum login.</p>
-                        </div>
-                      </div>
-
-                      {anyLoading && (
-                        <p className="flex items-center justify-center gap-2 text-xs text-muted">
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Memeriksa stok & harga terbaru...
-                        </p>
-                      )}
-                    </div>
-                  </section>
-                </div>
-
-                <aside className="flex items-start gap-3 rounded-2xl border border-line bg-primary-soft p-4">
-                  <Info className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-                  <div className="flex flex-col gap-1">
-                    <h2 className="text-sm font-semibold text-ink">Pembayaran di luar sistem</h2>
-                    <p className="text-xs text-slate-600">Bayar langsung ke toko; Ratis tidak memproses pembayaran. Harga dan stok divalidasi ulang oleh server saat checkout. Total akhir dihitung ulang oleh server.</p>
-                  </div>
-                </aside>
-              </aside>
-            </div>
-          )}
-        </div>
-      </main>
-
-      <CustomerFooter />
-
-      {confirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc" onClick={() => setConfirm(null)}>
-          <div className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start gap-3">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700">
-                <TriangleAlert className="size-5" aria-hidden="true" />
+        ) : (
+          <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_360px]">
+            <div className="min-w-0 space-y-4">
+            {/* Bar pilih semua */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 ring-1 ring-[#E6DCCB] sm:px-5">
+              <span className="flex items-center gap-3">
+                <CartCheckbox
+                  checked={allSelected}
+                  onToggle={toggleAll}
+                  label="Pilih semua produk"
+                />
+                <span className="text-sm font-bold text-[#17231F]">
+                  Pilih Semua{' '}
+                  <span className="font-semibold text-[#68766E]">({selectedLines.length})</span>
+                </span>
               </span>
-              <div className="flex flex-col gap-1">
-                <h2 id="confirm-title" className="text-lg font-semibold text-ink">
-                  {confirm.kind === 'item' ? 'Hapus produk dari keranjang?' : `Kosongkan keranjang ${confirm.shopName}?`}
-                </h2>
-                <p id="confirm-desc" className="text-sm text-slate-600">
-                  {confirm.kind === 'item'
-                    ? `${confirm.name} akan dihapus dari daftar belanja toko ini.`
-                    : `Semua produk dari ${confirm.shopName} akan dihapus dari keranjang Anda.`}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button type="button" onClick={() => setConfirm(null)} className={secondaryBtn}>Batal</button>
-              <button type="button" onClick={runConfirm} className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
-                {confirm.kind === 'item' ? 'Hapus' : 'Kosongkan'}
+              <button
+                type="button"
+                disabled={selectedLines.length === 0}
+                onClick={() =>
+                  removeCustomerCartItems(selectedLines.map((line) => line.product.id))
+                }
+                className="text-sm font-bold text-[#0F766E] transition hover:text-[#115E59] disabled:cursor-not-allowed disabled:text-[#C9C2B2]"
+              >
+                Hapus
               </button>
             </div>
+
+            {/* Satu kotak per toko */}
+            {groups.map((group) => {
+              const groupAllSelected = group.lines.every((line) => isSelected(line.product.id));
+              return (
+                <section
+                  key={group.shopId}
+                  aria-label={`Keranjang dari toko ${group.shopName}`}
+                  className="rounded-2xl bg-white ring-1 ring-[#E6DCCB]"
+                >
+                  <div className="flex items-center gap-3 px-4 pt-4 sm:px-5">
+                    <CartCheckbox
+                      checked={groupAllSelected}
+                      onToggle={() => toggleShop(group)}
+                      label={`Pilih semua produk dari ${group.shopName}`}
+                    />
+                    <ProductImage
+                      src={group.shopImage}
+                      alt=""
+                      seed={group.shopId}
+                      className="h-6 w-6 shrink-0 rounded-full object-cover ring-1 ring-[#E6DCCB]"
+                    />
+                    <h2 className="truncate text-sm font-bold text-[#17231F] sm:text-base">
+                      {group.shopName}
+                    </h2>
+                  </div>
+
+                  <ul className="divide-y divide-[#F3EFE6]">
+                    {group.lines.map(
+                      ({ product, flashSale, unitPrice, quantity, lineTotal, maxQty }) => (
+                        <li key={product.id} className="flex gap-3 px-4 py-4 sm:px-5">
+                          <CartCheckbox
+                            checked={isSelected(product.id)}
+                            onToggle={() => toggleItem(product.id)}
+                            label={`Pilih ${product.name}`}
+                            className="mt-1"
+                          />
+
+                          <div className="relative shrink-0">
+                            <Link
+                              to={`/toko/${product.shopSlug}/produk/${product.id}`}
+                              aria-label={`Lihat ${product.name}`}
+                            >
+                              <ProductImage
+                                src={product.image}
+                                alt={product.name}
+                                seed={product.id}
+                                className="h-20 w-20 rounded-xl bg-white object-cover ring-1 ring-[#E6DCCB] sm:h-24 sm:w-24"
+                              />
+                            </Link>
+                            {flashSale ? (
+                              <span className="absolute -top-1.5 -left-1.5 rounded-md bg-[#EE4D2D] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
+                                -{flashSale.discountPercent}%
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                {product.stock > 0 ? (
+                                  <p className="text-[11px] font-bold text-[#E86A17]">
+                                    Sisa {product.stock}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] font-bold text-red-600">Stok habis</p>
+                                )}
+                                <Link
+                                  to={`/toko/${product.shopSlug}/produk/${product.id}`}
+                                  className="text-[#17231F] transition-colors hover:text-[#0F766E]"
+                                >
+                                  <h3 className="mt-0.5 line-clamp-2 text-sm font-medium sm:text-[15px]">
+                                    {product.name}
+                                  </h3>
+                                </Link>
+                              </div>
+
+                              <div className="shrink-0 text-right">
+                                <p
+                                  className={`flex items-center justify-end gap-1 text-sm font-extrabold whitespace-nowrap sm:text-base ${
+                                    flashSale ? 'text-rose-600' : 'text-[#17231F]'
+                                  }`}
+                                >
+                                  {flashSale ? (
+                                    <TicketPercent
+                                      size={15}
+                                      className="shrink-0 text-rose-500"
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                  {formatRupiah(lineTotal)}
+                                </p>
+                                {flashSale ? (
+                                  <p className="mt-0.5 text-xs font-semibold whitespace-nowrap text-[#9AA08F] line-through">
+                                    {formatRupiah(flashSale.originalPrice * quantity)}
+                                  </p>
+                                ) : null}
+                                {quantity > 1 ? (
+                                  <p className="mt-0.5 text-[11px] whitespace-nowrap text-[#68766E]">
+                                    {formatRupiah(unitPrice)} × {quantity}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className="mt-3 flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Hapus ${product.name} dari keranjang`}
+                                onClick={() => removeCustomerFromCart(product.id)}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#68766E] transition hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 size={17} aria-hidden="true" />
+                              </button>
+                              <div className="inline-flex h-9 items-center rounded-full bg-white ring-1 ring-[#E6DCCB]">
+                                <button
+                                  type="button"
+                                  aria-label={`Kurangi jumlah ${product.name}`}
+                                  disabled={quantity <= 1}
+                                  onClick={() => updateCustomerCartQuantity(product.id, quantity - 1, maxQty)}
+                                  className="inline-flex h-full w-9 items-center justify-center rounded-l-full text-[#17231F] transition hover:bg-[#F1E8D8] disabled:text-[#C9C2B2] disabled:hover:bg-transparent"
+                                >
+                                  <Minus size={15} aria-hidden="true" />
+                                </button>
+                                <span className="w-8 text-center text-sm font-extrabold" aria-live="polite">
+                                  {quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Tambah jumlah ${product.name}`}
+                                  disabled={quantity >= maxQty}
+                                  onClick={() => updateCustomerCartQuantity(product.id, quantity + 1, maxQty)}
+                                  className="inline-flex h-full w-9 items-center justify-center rounded-r-full text-[#17231F] transition hover:bg-[#F1E8D8] disabled:text-[#C9C2B2] disabled:hover:bg-transparent"
+                                >
+                                  <Plus size={15} aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </section>
+              );
+            })}
+            </div>
+
+            <aside
+              aria-label="Ringkasan keranjang"
+              className="rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] lg:sticky lg:top-24"
+            >
+              <h2 className="text-base font-bold text-[#17231F]">Ringkasan Keranjang</h2>
+              <dl className="mt-4 space-y-2 text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-[#68766E]">Subtotal ({selectedQuantity} item dipilih)</dt>
+                  <dd className="font-bold whitespace-nowrap text-[#17231F]">
+                    {formatRupiah(selectedSubtotal)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-[#E6DCCB] pt-3">
+                  <dt className="font-bold text-[#17231F]">Total</dt>
+                  <dd className="text-lg font-extrabold whitespace-nowrap text-[#0B3B34]">
+                    {formatRupiah(selectedSubtotal)}
+                  </dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                disabled={selectedLines.length === 0}
+                onClick={handleCheckout}
+                className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#0B3B34] text-sm font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-[#C9C2B2]"
+              >
+                Lanjut ke Checkout
+              </button>
+            </aside>
           </div>
-        </div>
-      )}
-    </div>
-  )
+        )}
+
+        {recommendations.length > 0 ? (
+          <section
+            aria-label="Rekomendasi untukmu"
+            className="mt-12 lg:max-w-[calc(100%-384px)]"
+          >
+            <h2 className="font-display text-xl font-semibold text-[#17231F] md:text-2xl">
+              Rekomendasi untukmu
+            </h2>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4">
+              {recommendations.map((product) => (
+                <ProductCard key={product.id} product={product} showCartButton />
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </CustomerShell>
+  );
 }
 
-function CartGroup({ group, onQty, onRemove, onClearShop, onCheckout }: {
-  group: ValidatedGroup
-  onQty: (shopSlug: string, productId: string, quantity: number) => void
-  onRemove: (shopSlug: string, productId: string, name: string) => void
-  onClearShop: (shopSlug: string, shopName: string) => void
-  onCheckout: (shopSlug: string) => void
+function CartCheckbox({
+  checked,
+  onToggle,
+  label,
+  className = '',
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+  className?: string;
 }) {
-  const shopLink = `/toko/${group.shopSlug}`
-  const canCheckout = group.items.some((it) => it.subtotal > 0)
   return (
-    <section aria-labelledby={`shop-heading-${group.shopSlug}`} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-      <div className="flex flex-col justify-between gap-3 border-b border-line bg-slate-50 px-6 py-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <Store className="size-5" aria-hidden="true" />
-          </span>
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link id={`shop-heading-${group.shopSlug}`} to={shopLink} className="text-lg font-semibold text-ink hover:text-primary">{group.shopName}</Link>
-              {group.shopValid && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
-                  <CheckCircle2 className="size-3" aria-hidden="true" /> Aktif
-                </span>
-              )}
-            </div>
-            {group.shop?.address && <span className="text-xs text-slate-600">{group.shop.address}</span>}
-          </div>
-        </div>
-        <button type="button" onClick={() => onClearShop(group.shopSlug, group.shopName)} className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 self-start rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 sm:self-auto">
-          <Trash2 className="size-4" aria-hidden="true" /> Kosongkan toko ini
-        </button>
-      </div>
-
-      <div className="divide-y divide-line">
-        {group.items.map((it) => (
-          <CartItemRow key={it.item.productId} shopSlug={group.shopSlug} shopSlugLink={shopLink} v={it} onQty={onQty} onRemove={onRemove} />
-        ))}
-      </div>
-
-      <div className="flex flex-col justify-between gap-3 border-t border-line bg-slate-50 px-6 py-4 sm:flex-row sm:items-center">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-baseline gap-2">
-            <span className="text-sm text-slate-600">Total toko:</span>
-            <span className="text-lg font-bold tabular-nums text-ink">{formatRupiah(group.shopTotal)}</span>
-          </div>
-          <span className="text-xs text-slate-600">
-            {canCheckout ? 'Total akhir dihitung ulang oleh server saat checkout.' : 'Item stok habis / tidak tersedia dikecualikan dari pesanan.'}
-          </span>
-        </div>
-        <button type="button" onClick={() => onCheckout(group.shopSlug)} disabled={!canCheckout} className={`${primaryBtn} shrink-0`}>
-          Checkout {group.shopName} <ArrowRight className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-    </section>
-  )
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onToggle}
+      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] ring-1 transition ${className} ${
+        checked
+          ? 'bg-[#00AA13] text-white ring-[#00AA13]'
+          : 'bg-white text-transparent ring-[#C9C2B2] hover:ring-[#0F766E]'
+      }`}
+    >
+      <Check size={13} strokeWidth={3} aria-hidden="true" />
+    </button>
+  );
 }
-
-function CartItemRow({ shopSlug, shopSlugLink, v, onQty, onRemove }: {
-  shopSlug: string
-  shopSlugLink: string
-  v: ValidatedItem
-  onQty: (shopSlug: string, productId: string, quantity: number) => void
-  onRemove: (shopSlug: string, productId: string, name: string) => void
-}) {
-  const { item, product, valid, currentPrice, originalPrice, stockUnit, maxStock, outOfStock } = v
-  const maxQty = Math.max(1, Math.min(MAX_QTY, maxStock || 1))
-  const productLink = `${shopSlugLink}/produk/${item.productId}`
-  const image = resolveImageUrl(product?.imageUrl ?? item.imageUrl ?? null, PLACEHOLDER_PRODUCT)
-  const canOrder = valid && !outOfStock
-
-  return (
-    <article className={`flex flex-col gap-3 px-6 py-4 ${!valid || outOfStock ? 'bg-slate-50/60' : ''}`}>
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="flex items-start gap-3">
-          <Link to={productLink} className="shrink-0 overflow-hidden rounded-lg border border-line">
-            <img src={image} alt={item.name} onError={(e) => onImageError(e, PLACEHOLDER_PRODUCT)} className={`size-20 object-cover ${!valid || outOfStock ? 'opacity-75 grayscale' : ''}`} />
-          </Link>
-          <div className="flex flex-col gap-1">
-            {valid ? (
-              <Link to={productLink} className="text-sm font-semibold text-ink hover:text-primary">{product?.name ?? item.name}</Link>
-            ) : (
-              <span className="text-sm font-semibold text-ink">{item.name}</span>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold tabular-nums text-primary">{formatRupiah(currentPrice)}</span>
-              {v.priceChanged && <span className="text-xs tabular-nums text-muted line-through">{formatRupiah(item.price)}</span>}
-              {originalPrice > currentPrice && <span className="text-xs tabular-nums text-muted line-through">{formatRupiah(originalPrice)}</span>}
-              {canOrder ? (
-                <span className="text-xs text-muted tabular-nums">Stok tersedia: {maxStock} {stockUnit}</span>
-              ) : outOfStock ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">
-                  <X className="size-3" aria-hidden="true" /> Stok habis
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                  <PackageX className="size-3" aria-hidden="true" /> Tidak dijual
-                </span>
-              )}
-              {v.lowStock && canOrder && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                  <TriangleAlert className="size-3" aria-hidden="true" /> Stok menipis
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 sm:justify-end">
-          <div className="inline-flex items-center overflow-hidden rounded-lg border border-line bg-white">
-            <button type="button" aria-label={`Kurangi jumlah ${item.name}`} onClick={() => onQty(shopSlug, item.productId, item.quantity - 1)} disabled={!canOrder || item.quantity <= 1} className={qtyBtn}>
-              <Minus className="size-4" aria-hidden="true" />
-            </button>
-            <span className="min-w-[40px] text-center text-sm font-semibold tabular-nums text-ink" aria-live="polite">{item.quantity}</span>
-            <button type="button" aria-label={`Tambah jumlah ${item.name}`} onClick={() => onQty(shopSlug, item.productId, Math.min(maxQty, item.quantity + 1))} disabled={!canOrder || item.quantity >= maxQty} className={qtyBtn}>
-              <Plus className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          {canOrder ? (
-            <div className="flex min-w-[96px] flex-col items-end">
-              <span className="text-xs text-muted">Subtotal</span>
-              <span className="text-sm font-semibold tabular-nums text-ink">{formatRupiah(v.subtotal)}</span>
-            </div>
-          ) : (
-            <span className="text-xs font-semibold text-red-700">Tidak ikut dihitung</span>
-          )}
-
-          <button type="button" aria-label={`Hapus ${item.name} dari keranjang`} onClick={() => onRemove(shopSlug, item.productId, item.name)} className="inline-flex size-[44px] shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {v.warning && (
-        <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium ${!valid || outOfStock ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>
-          <Info className="size-4 shrink-0" aria-hidden="true" />
-          <span className="tabular-nums">{v.warning}</span>
-        </div>
-      )}
-    </article>
-  )
-}
-
-const qtyBtn =
-  'inline-flex size-[44px] items-center justify-center text-ink transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-muted disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
-
-const primaryBtn =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60'
-const secondaryBtn =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
-

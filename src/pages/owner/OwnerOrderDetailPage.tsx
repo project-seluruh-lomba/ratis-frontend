@@ -69,9 +69,8 @@ const fulfillmentIcons: Record<OwnerOrderFulfillment, typeof Store> = {
 }
 
 const categoryTiles: Record<string, string> = {
-  'Kue Basah & Tradisional': 'bg-[#fdf0d9] text-[#a16207]',
-  'Pastry & Roti': 'bg-[#ffe4e6] text-[#9f1239]',
-  'Hampers & Paket': 'bg-[#e6e9fd] text-[#3730a3]',
+  Makanan: 'bg-[#fdf0d9] text-[#a16207]',
+  Kerajinan: 'bg-[#e6e9fd] text-[#3730a3]',
 }
 
 function formatNumber(value: number) {
@@ -154,7 +153,7 @@ function buildTimeline(order: OwnerOrder): DetailStep[] {
     ]
   }
 
-  const paid = order.paymentStatus === 'lunas'
+  const paid = (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
   const paymentMethod = order.paymentMethod
   const paymentStep: DetailStep = paid
     ? {
@@ -471,23 +470,23 @@ export default function OwnerOrderDetailPage() {
     : null
   const paymentReference = `TRX-${bankName ?? 'KAS'}-${order.code.split('-').at(-1) ?? '001'}`
   const paymentHeaderClass =
-    order.paymentStatus === 'lunas'
+    (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
       ? 'bg-[#d9f7ea] text-[#15803d]'
       : order.paymentStatus === 'belum'
         ? 'bg-[#fbecc9] text-[#b45309]'
         : 'bg-[#fee2e2] text-[#b91c1c]'
   const paymentHeaderLabel =
-    order.paymentStatus === 'lunas'
+    (order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
       ? 'Terverifikasi Toko'
       : order.paymentStatus === 'belum'
         ? 'Menunggu Verifikasi Toko'
         : 'Pembayaran Dibatalkan'
   const proofBadgeClass =
-    order.paymentStatus === 'batal'
+    (order.paymentStatus === 'gagal' || order.paymentStatus === 'batal' || order.paymentStatus === 'expired' || order.paymentStatus === 'refund')
       ? 'bg-[#fee2e2] text-[#b91c1c]'
       : 'bg-[#d9f7ea] text-[#15803d]'
   const proofBadgeLabel =
-    order.paymentStatus === 'batal' ? 'Dibatalkan' : 'Tergambar Jelas'
+    (order.paymentStatus === 'gagal' || order.paymentStatus === 'batal' || order.paymentStatus === 'expired' || order.paymentStatus === 'refund') ? 'Dibatalkan' : 'Tergambar Jelas'
   const phoneDigits = getPhoneDigits(order.customerPhone)
   const canWhatsApp = phoneDigits.length >= 8
   const loyaltyCount = allOrders.filter(
@@ -526,6 +525,16 @@ export default function OwnerOrderDetailPage() {
       updateOwnerOrder(next); setOrder(next); setConfirmMode(null)
       showToast(`Pesanan ${order.code} selesai. Pemasukan sudah tercatat otomatis.${notifyWhatsApp ? ` Notifikasi WhatsApp dikirim ke ${order.customerName}.` : ''}`)
     } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal menyelesaikan pesanan.', 'danger') }
+  }
+
+  async function handleMarkPaid() {
+    if (!order) return
+    try {
+      const res: any = await ownerApi.markOrderPaid(order.id)
+      const next = res?.data ?? res
+      updateOwnerOrder(next); setOrder(next)
+      showToast(`Pembayaran pesanan ${order.code} ditandai lunas.`)
+    } catch (err: any) { showToast(err?.response?.data?.message || 'Gagal menandai pembayaran lunas.', 'danger') }
   }
 
   async function handleCancel({ reason, notifyWhatsApp }: CancelOrderResult) {
@@ -1072,16 +1081,16 @@ export default function OwnerOrderDetailPage() {
                       <Banknote className="size-5" />
                     </span>
                     <p className="mt-2 text-[11px] font-semibold text-ink">
-                      {order.paymentStatus === 'lunas'
+                      {(order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
                         ? 'Pembayaran diterima'
-                        : order.paymentStatus === 'batal'
+                        : (order.paymentStatus === 'gagal' || order.paymentStatus === 'batal' || order.paymentStatus === 'expired' || order.paymentStatus === 'refund')
                           ? 'Pembayaran dibatalkan'
                           : 'Pembayaran di tempat'}
                     </p>
                     <p className="mt-1 max-w-[220px] text-[9.5px] leading-relaxed text-slate-500">
-                      {order.paymentStatus === 'lunas'
+                      {(order.paymentStatus === 'dibayar' || order.paymentStatus === 'lunas')
                         ? `Dibayar melalui ${order.paymentMethod}.`
-                        : order.paymentStatus === 'batal'
+                        : (order.paymentStatus === 'gagal' || order.paymentStatus === 'batal' || order.paymentStatus === 'expired' || order.paymentStatus === 'refund')
                           ? 'Pesanan dibatalkan sebelum pembayaran diterima.'
                           : 'Pembayaran dilakukan saat pesanan diambil atau diserahkan.'}
                     </p>
@@ -1114,6 +1123,18 @@ export default function OwnerOrderDetailPage() {
               <Bell className="mt-0.5 size-3.5 shrink-0 text-[#b45309]" />
               {actionNote}
             </div>
+
+            {(order.status === 'pending' || order.status === 'diproses' || order.status === 'siap') &&
+              ['belum', 'menunggu', 'gagal'].includes(order.paymentStatus) && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkPaid()}
+                  className="mt-3 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-[11.5px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                >
+                  <Banknote className="size-4" />
+                  Tandai Sudah Dibayar
+                </button>
+              )}
 
             {order.status === 'pending' && (
               <>

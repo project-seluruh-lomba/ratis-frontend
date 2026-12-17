@@ -28,6 +28,7 @@ type FormErrors = {
   description?: string
   price?: string
   comparePrice?: string
+  flashSaleEndsAt?: string
   stock?: string
   minStock?: string
 }
@@ -140,6 +141,7 @@ export default function OwnerProductFormPage() {
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('')
   const [comparePrice, setComparePrice] = useState('')
+  const [flashSaleEndsAt, setFlashSaleEndsAt] = useState('')
   const [stock, setStock] = useState('')
   const [stockUnit, setStockUnit] = useState('pcs')
   const [minStock, setMinStock] = useState('5')
@@ -155,6 +157,9 @@ export default function OwnerProductFormPage() {
   const stockNumber = Number(stock || 0)
   const minStockNumber = Number(minStock || 0)
   const discountActive = comparePriceNumber > priceNumber && priceNumber > 0
+  const derivedDiscountPercent = discountActive
+    ? Math.round((1 - priceNumber / comparePriceNumber) * 100)
+    : 0
 
   const checklist = useMemo(
     () => [
@@ -208,6 +213,15 @@ export default function OwnerProductFormPage() {
     if (comparePrice && comparePriceNumber <= priceNumber) {
       nextErrors.comparePrice = 'Harga coret harus lebih tinggi dari harga jual.'
     }
+    if (discountActive && derivedDiscountPercent < 1) {
+      nextErrors.comparePrice = 'Selisih harga coret dan harga jual terlalu kecil untuk dijadikan diskon.'
+    }
+    if (flashSaleEndsAt) {
+      const endsAt = new Date(flashSaleEndsAt)
+      if (Number.isNaN(endsAt.getTime()) || endsAt.getTime() <= Date.now()) {
+        nextErrors.flashSaleEndsAt = 'Batas akhir Flash Sale harus di masa depan.'
+      }
+    }
     if (!publish && stock === '') {
       nextErrors.stock = 'Isi stok awal atau biarkan 0.'
     }
@@ -223,8 +237,15 @@ export default function OwnerProductFormPage() {
   async function save(publish: boolean) {
     if (!validate(publish)) return
     try {
+      // Backend menyimpan harga normal + persen diskon Flash Sale (P20):
+      // harga coret menjadi harga normal, harga jual menjadi harga diskon.
       const payload = {
-        name: name.trim(), category: category || productCategories[0], price: priceNumber, stock: stockNumber,
+        name: name.trim(), category: category || productCategories[0],
+        price: discountActive ? comparePriceNumber : priceNumber,
+        discountPercent: discountActive ? Math.min(99, Math.max(1, derivedDiscountPercent)) : null,
+        flashSaleEndsAt:
+          discountActive && flashSaleEndsAt ? new Date(flashSaleEndsAt).toISOString() : null,
+        stock: stockNumber,
         stockUnit, minStock: minStockNumber, detail: `per ${stockUnit}`, description: description.trim() || undefined,
         etalase: publish && active ? 'aktif' : 'nonaktif', favorite: featured,
       }
@@ -444,7 +465,7 @@ export default function OwnerProductFormPage() {
                       <Label optional>Harga Coret / Asli</Label>
                       {discountActive && (
                         <span className="inline-flex items-center rounded-full bg-[#d9f7ea] px-2 py-0.5 text-[9.5px] font-semibold text-primary">
-                          Diskon Aktif
+                          Diskon Aktif -{derivedDiscountPercent}%
                         </span>
                       )}
                     </span>
@@ -474,10 +495,37 @@ export default function OwnerProductFormPage() {
                       }`}
                     >
                       {errors.comparePrice ??
-                        'Kosongkan bila produk tidak sedang berdiskon.'}
+                        (discountActive
+                          ? `Harga jual adalah harga Flash Sale (-${derivedDiscountPercent}% dari harga coret).`
+                          : 'Kosongkan bila produk tidak sedang berdiskon.')}
                     </span>
                   </label>
                 </div>
+
+                <label className="block">
+                  <Label optional>Batas Akhir Flash Sale</Label>
+                  <input
+                    type="datetime-local"
+                    value={flashSaleEndsAt}
+                    onChange={(event) => {
+                      setFlashSaleEndsAt(event.target.value)
+                      clearError('flashSaleEndsAt')
+                    }}
+                    className={`${inputBase} mt-1.5 ${
+                      errors.flashSaleEndsAt
+                        ? 'border-red-300 focus:border-red-400 focus:ring-red-100'
+                        : 'border-line focus:border-primary focus:ring-primary/10'
+                    }`}
+                  />
+                  <span
+                    className={`mt-1.5 block text-[10px] ${
+                      errors.flashSaleEndsAt ? 'text-red-600' : 'text-slate-500'
+                    }`}
+                  >
+                    {errors.flashSaleEndsAt ??
+                      'Hanya berlaku bila ada harga coret. Kosongkan = diskon tanpa batas waktu sampai harga coret dihapus/diubah.'}
+                  </span>
+                </label>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block">

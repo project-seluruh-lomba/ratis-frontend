@@ -1,691 +1,1204 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
-  AlertCircle,
-  ArrowLeft,
+  AlertTriangle,
+  ArrowRight,
+  BadgeCheck,
   Banknote,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
-  Info,
+  Copy,
   Landmark,
   Loader2,
   MapPin,
-  MessageSquare,
-  Receipt,
-  ShoppingCart,
+  NotebookPen,
+  ShieldCheck,
+  ShoppingBag,
   Store,
   Truck,
-  User,
-  Wallet,
-} from 'lucide-react'
-import { publicShopsApi, customerOrdersApi } from '../../lib/api/services'
-import type { PublicShopProduct } from '../../lib/api/types'
-import { getCustomerSession } from '../../lib/customer-auth'
-import { clearShopCart, readCart } from '../../lib/cart'
-import CustomerFooter from '../../components/customer/CustomerFooter'
-import NotificationBell from '../../components/customer/NotificationBell'
-import CustomerProfileBox from '../../components/customer/CustomerProfileBox'
-import { computeProductPricing } from '../../lib/pricing'
+} from 'lucide-react';
+import CustomerShell from '../../components/customer/CustomerShell';
+import { ProductImage, formatRupiah, getFlashSale } from '../../components/customer/ui';
+import {
+  clearCheckoutSelection,
+  getCustomerCart,
+  readCheckoutSelection,
+  removeCustomerCartItems,
+  type CustomerCartItem,
+} from '../../lib/customer/cart';
+import { getCustomerSession } from '../../lib/customer-auth';
+import { formatSavedAddress, readAddresses, syncAddressesFromServer, type SavedAddress } from '../../lib/addresses';
+import { createSnapTransaction, loadSnapScript, payWithSnap } from '../../lib/midtrans';
+import { customerOrdersApi } from '../../lib/api/services';
+import type { CreatedCustomerOrder } from '../../lib/api/types';
+import { fetchAllPublicProducts } from '../../lib/customer/public-catalog';
+import type { DemoProduct } from '../../lib/customer/demo-data';
+import {
+  saveLocalCustomerOrder,
+  type LocalOrderFulfillment,
+  type LocalOrderPayment,
+} from '../../lib/customer/orders';
 
-const PLACEHOLDER_PRODUCT = '/placeholder-product.svg'
-const NOTE_MAX = 300
-const ADDRESS_MIN = 10
-const ADDRESS_MAX = 300
-const MAX_QTY = 99
+type CheckoutLine = {
+  product: DemoProduct;
+  flashSale: ReturnType<typeof getFlashSale>;
+  unitPrice: number;
+  originalUnitPrice: number;
+  quantity: number;
+  lineTotal: number;
+};
 
-type Fulfillment = 'ambil' | 'antar'
-type PaymentMethod = 'Tunai' | 'Transfer Bank'
+/** Pilihan metode di panel pembayaran: tunai/transfer manual, channel e-wallet, atau VA bank. */
+type PaymentSelection =
+  | 'tunai'
+  | 'transfer'
+  | 'gopay'
+  | 'ovo'
+  | 'dana'
+  | 'shopeepay'
+  | 'qris'
+  | 'va-bca'
+  | 'va-bri'
+  | 'va-mandiri'
+  | 'va-bni';
 
-const DUMMY_GROUPS = [
-  {
-    shopSlug: 'kopi-nusantara',
-    shopName: 'Kopi Nusantara',
-    items: [
-      { productId: 'kopi-susu-250', name: 'Kopi Susu Gula Aren 250ml', price: 18000, quantity: 2, stockUnit: 'botol', stock: 12, imageUrl: null },
-      { productId: 'roti-sisir', name: 'Roti Sisir Mentega', price: 17000, quantity: 1, stockUnit: 'kotak', stock: 9, imageUrl: null },
-    ],
-  },
-  {
-    shopSlug: 'dapur-sari',
-    shopName: 'Dapur Sari',
-    items: [{ productId: 'kue-tradisional', name: 'Paket Kue Tradisional 10 pcs', price: 35000, quantity: 1, stockUnit: 'kotak', stock: 2, imageUrl: null }],
-  },
-]
+const PAYMENT_CHANNEL_LABELS: Record<PaymentSelection, string> = {
+  tunai: 'Tunai di Toko',
+  transfer: 'Transfer Manual',
+  gopay: 'GoPay',
+  ovo: 'OVO',
+  dana: 'DANA',
+  shopeepay: 'ShopeePay',
+  qris: 'QRIS',
+  'va-bca': 'BCA Virtual Account',
+  'va-bri': 'BRI Virtual Account',
+  'va-mandiri': 'Mandiri Virtual Account',
+  'va-bni': 'BNI Virtual Account',
+};
 
-const PAYMENT_METHODS: Array<{ value: PaymentMethod; label: string; description: string; icon: typeof Banknote }> = [
-  { value: 'Tunai', label: 'Tunai', description: 'Bayar tunai langsung saat mengambil atau menerima pesanan.', icon: Banknote },
-  { value: 'Transfer Bank', label: 'Transfer Bank', description: 'Transfer langsung ke rekening toko sesuai kesepakatan.', icon: Landmark },
-]
+/** Kanal Snap per pilihan di UI (hanya kategori online). */
+const SNAP_ENABLED_PAYMENTS: Partial<Record<PaymentSelection, string[]>> = {
+  gopay: ['gopay'],
+  ovo: ['ovo'],
+  dana: ['dana'],
+  shopeepay: ['shopeepay'],
+  qris: ['qris'],
+  'va-bca': ['bca_va'],
+  'va-bri': ['bri_va'],
+  'va-mandiri': ['mandiri_va'],
+  'va-bni': ['bni_va'],
+};
 
-function formatRupiah(value: number): string {
-  return `Rp${value.toLocaleString('id-ID')}`
-}
+const PAYMENT_LABELS: Record<LocalOrderPayment, string> = {
+  tunai: 'Tunai di Toko',
+  transfer: 'Transfer Manual',
+  online: 'Online QRIS/VA',
+};
 
-function apiOrigin(): string {
-  const base = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
-  return base.replace(/\/api\/?$/, '')
-}
+const FULFILLMENT_LABELS: Record<LocalOrderFulfillment, string> = {
+  ambil: 'Ambil di Toko',
+  antar: 'Diantar ke Alamat',
+};
 
-function resolveImageUrl(url: string | null | undefined, placeholder: string): string {
-  if (!url) return placeholder
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/') || url.startsWith('data:')) return url
-  return `${apiOrigin()}/uploads/${url}`.replace(/([^:]\/)\/+/g, '$1')
-}
-
-function onImageError(event: React.SyntheticEvent<HTMLImageElement>, placeholder: string) {
-  const img = event.currentTarget
-  if (img.src.endsWith(placeholder)) return
-  img.src = placeholder
-}
-
-type CheckoutItem = {
-  productId: string
-  name: string
-  quantity: number
-  unitPrice: number
-  originalPrice?: number
-  stockUnit: string
-  imageUrl: string | null
-  stock: number
-  valid: boolean
-  priceChanged: boolean
-  stockChanged: boolean
-  subtotal: number
+function paymentCategoryFor(selection: PaymentSelection): LocalOrderPayment {
+  if (selection === 'tunai') return 'tunai';
+  if (selection === 'transfer') return 'transfer';
+  return 'online';
 }
 
 export default function CustomerCheckoutPage() {
-  const { shopSlug = '' } = useParams()
-  const navigate = useNavigate()
-
-  const session = getCustomerSession()
-  const next = `/pelanggan/checkout/${shopSlug}`
-
-  const [fulfillment, setFulfillment] = useState<Fulfillment>('ambil')
-  const [address, setAddress] = useState('')
-  const [note, setNote] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tunai')
-  const [addressError, setAddressError] = useState<string | null>(null)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-
-  const shopQuery = useQuery({
-    queryKey: ['public-shop', shopSlug],
-    queryFn: () => publicShopsApi.detail(shopSlug),
-    enabled: Boolean(shopSlug),
-  })
-
-  const shop = shopQuery.data ?? null
-
-  const realCartGroup = useMemo(() => {
-    return readCart().find((g) => g.shopSlug === shopSlug) ?? null
-  }, [shopSlug])
-
-  const usingDummy = !realCartGroup
-  const cartGroup = realCartGroup ?? DUMMY_GROUPS.find((g) => g.shopSlug === shopSlug) ?? null
-
-  const shopName = shop?.name ?? cartGroup?.shopName ?? 'Toko'
-  const shopAddress = shop?.address ?? null
-
-  const items: CheckoutItem[] = useMemo(() => {
-    if (!cartGroup) return []
-    const products = shop?.products ?? []
-    return cartGroup.items
-      .filter((i) => i.quantity >= 1)
-      .map((item) => {
-        const product: PublicShopProduct | undefined = products.find((p) => p.id === item.productId)
-        const valid = usingDummy ? true : Boolean(shop) && Boolean(product)
-        const stock = product?.stock ?? item.stock ?? 0
-        const pricing = product ? computeProductPricing(product) : null
-        const unitPrice = item.price || (pricing ? pricing.discountedPrice : 0)
-        const originalPrice = pricing ? pricing.originalPrice : unitPrice
-        const stockUnit = product?.stockUnit ?? item.stockUnit ?? 'pcs'
-        const canFulfill = valid && stock > 0 && item.quantity <= stock && item.quantity <= MAX_QTY
-        const subtotal = canFulfill ? item.quantity * unitPrice : 0
-        return {
-          productId: item.productId,
-          name: product?.name ?? item.name,
-          quantity: item.quantity,
-          unitPrice,
-          originalPrice,
-          stockUnit,
-          imageUrl: product?.imageUrl ?? item.imageUrl ?? null,
-          stock,
-          valid,
-          priceChanged: valid && unitPrice !== item.price,
-          stockChanged: valid && stock !== (item.stock ?? stock),
-          subtotal,
-        }
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  // Harga/stok terbaru dari API publik — keranjang lokal hanya menyimpan id + jumlah.
+  const productsQuery = useQuery({
+    queryKey: ['public-products'],
+    queryFn: () => fetchAllPublicProducts(),
+  });
+  const allProducts = productsQuery.data ?? [];
+  // Asal kedatangan: dari detail produk ("Pesan Sekarang") tombol kembali
+  // menuju detail produk tersebut; selain itu (mis. dari keranjang) ke keranjang.
+  const sourceProduct =
+    searchParams.get('from') === 'produk'
+      ? (allProducts.find((item) => item.id === searchParams.get('productId')) ?? null)
+      : null;
+  const backPath = sourceProduct
+    ? `/toko/${sourceProduct.shopSlug}/produk/${sourceProduct.id}`
+    : '/keranjang';
+  const [session] = useState(() => getCustomerSession());
+  const [cartItems] = useState<CustomerCartItem[]>(() => getCustomerCart());
+  const [selectedIds] = useState<string[] | null>(() => readCheckoutSelection());
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() => readAddresses());
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(() => {
+    const list = readAddresses();
+    return (list.find((address) => address.isDefault) ?? list[0])?.id ?? null;
+  });
+  // Segarkan alamat tersimpan dari server (P13) — cache lokal langsung
+  // tampil, lalu diganti daftar akun begitu sinkronisasi selesai.
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    syncAddressesFromServer()
+      .then((synced) => {
+        if (cancelled) return;
+        setSavedAddresses(synced);
+        setSelectedAddressId((current) =>
+          synced.some((address) => address.id === current)
+            ? current
+            : ((synced.find((address) => address.isDefault) ?? synced[0])?.id ?? null),
+        );
       })
-  }, [cartGroup, shop, usingDummy])
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const selectedAddress =
+    savedAddresses.find((address) => address.id === selectedAddressId) ?? savedAddresses[0] ?? null;
+  const [fulfillment, setFulfillment] = useState<LocalOrderFulfillment>('ambil');
+  const [showFulfillmentPicker, setShowFulfillmentPicker] = useState(false);
+  const [paymentSelection, setPaymentSelection] = useState<PaymentSelection>('tunai');
+  const [paymentExpanded, setPaymentExpanded] = useState(false);
+  const [notesByShop, setNotesByShop] = useState<Record<string, string>>({});
+  const [focusedNoteShopId, setFocusedNoteShopId] = useState<string | null>(null);
 
-  const orderableItems = items.filter((i) => i.subtotal > 0)
-  const hasBlockedItems = items.some((i) => i.subtotal <= 0)
-  const totalQty = orderableItems.reduce((s, i) => s + i.quantity, 0)
-  const total = orderableItems.reduce((s, i) => s + i.subtotal, 0)
+  // "Kasih Catatan" adalah nama kolom; setelah diklik kolomnya berubah jadi
+  // isian dengan placeholder aturan catatan (lihat baris catatan per toko).
+  function focusShopNote(shopId: string) {
+    setFocusedNoteShopId(shopId);
+    window.setTimeout(
+      () => document.getElementById(`checkout-note-${shopId}`)?.focus(),
+      30,
+    );
+  }
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [payingOnline, setPayingOnline] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [onlinePaymentNotice, setOnlinePaymentNotice] = useState<{
+    tone: 'success' | 'warning';
+    text: string;
+  } | null>(null);
+  const [orderCodeCopied, setOrderCodeCopied] = useState<string | null>(null);
+  const [createdOrders, setCreatedOrders] = useState<CreatedCustomerOrder[]>([]);
+  // Toko yang pesanannya sudah berhasil dibuat pada percobaan submit ini —
+  // dicegah terduplikasi bila user mencoba lagi setelah error pada toko lain.
+  const [submittedShopIds, setSubmittedShopIds] = useState<string[]>([]);
 
-  const recipientName = session?.name ?? ''
-  const recipientPhone = session?.phone ?? ''
+  // Checkout adalah area CUSTOMER (PRD): tamu diarahkan ke login dengan `next` kembali ke sini.
+  useEffect(() => {
+    if (session) return;
+    navigate(`/masuk?next=${encodeURIComponent(location.pathname + location.search)}`, {
+      replace: true,
+    });
+  }, [location.pathname, location.search, navigate, session]);
 
-  function validateAddress(): boolean {
+  const lines = useMemo<CheckoutLine[]>(() => {
+    const source = selectedIds
+      ? cartItems.filter((item) => selectedIds.includes(item.productId))
+      : cartItems;
+    return source.flatMap((item) => {
+      const product = allProducts.find((candidate) => candidate.id === item.productId);
+      if (!product || submittedShopIds.includes(product.shopId)) return [];
+      const flashSale = getFlashSale(product);
+      const unitPrice = flashSale ? flashSale.salePrice : product.price;
+      return [
+        {
+          product,
+          flashSale,
+          unitPrice,
+          originalUnitPrice: flashSale ? flashSale.originalPrice : product.price,
+          quantity: item.quantity,
+          lineTotal: unitPrice * item.quantity,
+        },
+      ];
+    });
+  }, [cartItems, selectedIds, allProducts, submittedShopIds]);
+
+  const groups = useMemo(() => {
+    const byShop = new Map<
+      string,
+      {
+        shopId: string;
+        shopSlug: string;
+        shopName: string;
+        shopImage: string;
+        lines: CheckoutLine[];
+      }
+    >();
+    for (const line of lines) {
+      const shopId = line.product.shopId;
+      const group =
+        byShop.get(shopId) ??
+        {
+          shopId,
+          shopSlug: line.product.shopSlug,
+          shopName: line.product.shopName,
+          shopImage: line.product.image,
+          lines: [],
+        };
+      group.lines.push(line);
+      byShop.set(shopId, group);
+    }
+    return [...byShop.values()];
+  }, [lines]);
+
+  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const discountTotal = lines.reduce(
+    (sum, line) => sum + (line.originalUnitPrice - line.unitPrice) * line.quantity,
+    0,
+  );
+  const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const paymentCategory = paymentCategoryFor(paymentSelection);
+
+  const recipientDisplayName =
+    selectedAddress?.recipientName?.trim() || session?.name?.trim() || 'Penerima';
+  const deliveryCardLine = 'Ambil langsung di toko tempat produk ini — tanpa ongkir.';
+
+  function handleFulfillmentChange(value: LocalOrderFulfillment) {
+    setFulfillment(value);
+    // PRD: tunai hanya untuk ambil; antar wajib bayar di muka (transfer/online).
+    if (value === 'antar' && paymentSelection === 'tunai') setPaymentSelection('va-bca');
+  }
+
+  function chooseFulfillment(value: LocalOrderFulfillment) {
+    handleFulfillmentChange(value);
+    setCheckoutError(null);
+    setShowFulfillmentPicker(false);
+  }
+
+  async function handleCreateOrder() {
+    if (lines.length === 0 || submitting) return;
+    if (!session) {
+      navigate(`/masuk?next=${encodeURIComponent(location.pathname + location.search)}`);
+      return;
+    }
+
+    const recipientName = recipientDisplayName;
+    const phone = selectedAddress?.phone?.trim() || session.phone?.trim() || '';
+    const phoneDigits = phone.replace(/\D/g, '');
+    const addressText =
+      fulfillment === 'antar' && selectedAddress ? formatSavedAddress(selectedAddress) : undefined;
+
     if (fulfillment === 'antar') {
-      const trimmed = address.trim()
-      if (trimmed.length < ADDRESS_MIN || trimmed.length > ADDRESS_MAX) {
-        setAddressError(`Alamat pengantaran wajib diisi ${ADDRESS_MIN}–${ADDRESS_MAX} karakter.`)
-        return false
+      if (!selectedAddress) {
+        setCheckoutError('Pilih alamat pengiriman dulu — atur di halaman profil.');
+        document.getElementById('checkout-delivery-card')?.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+      if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+        setCheckoutError('Nomor HP penerima belum benar — lengkapi di halaman profil.');
+        document.getElementById('checkout-delivery-card')?.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+      if (addressText && addressText.length > 300) {
+        setCheckoutError('Alamat terlalu panjang (maksimal 300 karakter). Persingkat di halaman profil.');
+        document.getElementById('checkout-delivery-card')?.scrollIntoView({ behavior: 'smooth' });
+        return;
       }
     }
-    setAddressError(null)
-    return true
-  }
+    setCheckoutError(null);
+    setOnlinePaymentNotice(null);
+    setSubmitting(true);
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting) return
-    setFormError(null)
-    if (orderableItems.length === 0) {
-      setFormError('Tidak ada item yang bisa dipesan. Perbarui keranjang Anda.')
-      return
-    }
-    if (!validateAddress()) return
-    setConfirmOpen(true)
-  }
+    const serverPaymentMethod =
+      paymentCategory === 'tunai'
+        ? 'Tunai'
+        : paymentCategory === 'transfer'
+          ? 'Transfer Bank'
+          : 'Online';
 
-  function buildOrderForConfirm(created: any, orderId: string, total: number) {
-    return {
-      ...(created ?? {}),
-      id: created?.id ?? orderId,
-      code: created?.code ?? orderId,
-      status: created?.status ?? 'pending',
-      createdAt: created?.createdAt ?? new Date().toISOString(),
-      total,
-      items: orderableItems.map((i) => ({ productId: i.productId, name: i.name, quantity: i.quantity, unitPrice: i.unitPrice, originalPrice: i.originalPrice, subtotal: i.subtotal, stockUnit: i.stockUnit })),
-      shop: { ...(created?.shop ?? {}), name: created?.shop?.name ?? shopName, slug: shopSlug, address: shop?.address ?? null, phone: shop?.phone ?? null },
-      shopName: created?.shop?.name ?? shopName,
-      shopSlug,
-      shopAddress: shop?.address ?? null,
-      shopPhone: shop?.phone ?? null,
-      fulfillment,
-      ...(fulfillment === 'antar' ? { address: address.trim() } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-      paymentMethod,
-      paymentStatus: created?.paymentStatus ?? 'belum',
-      customerName: session?.name ?? null,
-      customerPhone: session?.phone ?? null,
-    }
-  }
-
-  async function confirmOrder() {
-    if (submitting) return
-    setSubmitting(true)
-    setFormError(null)
-
-    const orderedTotal = orderableItems.reduce((s, i) => s + i.subtotal, 0)
-
-    if (usingDummy) {
-      const orderId = 'RTS-20261202-0041'
-      clearShopCart(shopSlug)
-      setConfirmOpen(false)
-      const orderForConfirm = buildOrderForConfirm({ id: orderId, code: orderId, shop: { name: shopName, slug: shopSlug } }, orderId, orderedTotal)
-      navigate(`/pelanggan/pesanan/${orderId}/konfirmasi`, { replace: true, state: { order: orderForConfirm, dummy: true } })
-      setSubmitting(false)
-      return
-    }
-
+    // Satu pesanan server per toko (PRD): keranjang multi-toko menjadi beberapa pesanan `pending`.
+    const created: CreatedCustomerOrder[] = [];
     try {
-      const result = await customerOrdersApi.create({
-        shopSlug,
-        items: orderableItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        fulfillment,
-        ...(fulfillment === 'antar' ? { address: address.trim() } : {}),
-        ...(note.trim() ? { note: note.trim() } : {}),
-        paymentMethod,
-      })
-      const created = result?.order ?? result?.data ?? result
-      const orderId = created?.id ?? created?.code ?? ''
-      clearShopCart(shopSlug)
-      setConfirmOpen(false)
-      const orderForConfirm = buildOrderForConfirm(created, orderId, orderedTotal)
-      navigate(orderId ? `/pelanggan/pesanan/${orderId}/konfirmasi` : '/pelanggan/pesanan', { replace: true, state: { order: orderForConfirm } })
-    } catch (error: any) {
-      const status = error?.response?.status ?? error?.statusCode
-      const message = error?.userMessage || error?.response?.data?.message
-      let text = 'Gagal membuat pesanan. Periksa koneksi lalu coba lagi.'
-      if (status === 409) text = `${message ? String(message) + ' ' : ''}Stok atau status toko berubah. Muat ulang keranjang lalu coba lagi.`
-      else if (status === 400) text = message ? String(message) : 'Validasi gagal. Periksa isian Anda.'
-      else if (status === 401 || status === 403) text = 'Sesi Anda berakhir atau tidak diizinkan. Silakan masuk kembali.'
-      else if (message) text = String(message)
-      setFormError(text)
-      setConfirmOpen(false)
+      for (const group of groups) {
+        if (submittedShopIds.includes(group.shopId)) continue;
+        const groupNote = (notesByShop[group.shopId] ?? '').trim();
+        let createdOrder: CreatedCustomerOrder;
+        try {
+          createdOrder = await customerOrdersApi.create({
+            shopSlug: group.shopSlug,
+            items: group.lines.map((line) => ({
+              productId: line.product.id,
+              quantity: line.quantity,
+            })),
+            fulfillment,
+            ...(addressText ? { address: addressText } : {}),
+            ...(groupNote ? { note: groupNote } : {}),
+            paymentMethod: serverPaymentMethod,
+          });
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : 'Gagal membuat pesanan. Coba lagi.';
+          setCheckoutError(
+            created.length > 0
+              ? `Pesanan ${created.map((order) => order.code).join(', ')} berhasil dibuat, tetapi pesanan ${group.shopName} gagal: ${message} Muat ulang halaman sebelum mencoba lagi agar tidak terjadi pesanan ganda.`
+              : message,
+          );
+          return;
+        }
+        created.push(createdOrder);
+        setSubmittedShopIds((prev) => [...prev, group.shopId]);
+        // Jembatan sementara ke tab "Pesanan Saya" profil (masih lokal) sampai
+        // halaman pesanan server dibuat pada pekerjaan berikutnya.
+        saveLocalCustomerOrder({
+          code: createdOrder.code,
+          createdAt: createdOrder.createdAt,
+          items: createdOrder.items.map((item) => ({
+            productId: item.productId ?? '',
+            productName: item.name,
+            shopName: createdOrder.shop.name,
+            unitPrice: item.unitPrice,
+            quantity: item.quantity,
+            lineTotal: item.subtotal,
+          })),
+          subtotal: createdOrder.total,
+          fulfillment,
+          payment: paymentCategory,
+          paymentChannel: PAYMENT_CHANNEL_LABELS[paymentSelection],
+          recipientName,
+          phone,
+          address: addressText ?? '',
+          note: groupNote,
+        });
+        removeCustomerCartItems(group.lines.map((line) => line.product.id));
+      }
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
+
+    clearCheckoutSelection();
+
+    if (paymentCategory === 'online') {
+      setPayingOnline(true);
+      const outcomes: Array<'success' | 'pending' | 'error' | 'close'> = [];
+      try {
+        const [firstNameRaw, ...restName] = recipientName.trim().split(/\s+/);
+        for (const createdOrder of created) {
+          const snap = await createSnapTransaction({
+            orderId: createdOrder.code,
+            items: createdOrder.items.map((item) => ({
+              id: item.productId ?? '',
+              name: item.name,
+              price: item.unitPrice,
+              quantity: item.quantity,
+            })),
+            customer: {
+              firstName: (firstNameRaw || 'Pelanggan').slice(0, 50),
+              ...(restName.length > 0 ? { lastName: restName.join(' ').slice(0, 50) } : {}),
+              email: session.email,
+              ...(phone ? { phone: phone.slice(0, 20) } : {}),
+            },
+            enabledPayments: SNAP_ENABLED_PAYMENTS[paymentSelection],
+          });
+          await loadSnapScript(snap.snapScriptUrl, snap.clientKey);
+          const outcome = await new Promise<'success' | 'pending' | 'error' | 'close'>(
+            (resolve) => {
+              try {
+                payWithSnap(snap.token, {
+                  onSuccess: () => resolve('success'),
+                  onPending: () => resolve('pending'),
+                  onError: () => resolve('error'),
+                  onClose: () => resolve('close'),
+                });
+              } catch {
+                resolve('error');
+              }
+            },
+          );
+          outcomes.push(outcome);
+        }
+      } catch (error) {
+        setCreatedOrders(created);
+        window.scrollTo({ top: 0 });
+        setOnlinePaymentNotice({
+          tone: 'warning',
+          text: `Pesanan ${created.map((order) => order.code).join(', ')} sudah dibuat, tetapi pembayaran online gagal dibuka: ${error instanceof Error ? error.message : 'coba lagi nanti.'}`,
+        });
+        setPayingOnline(false);
+        return;
+      }
+      setPayingOnline(false);
+      if (outcomes.every((outcome) => outcome === 'success')) {
+        setOnlinePaymentNotice({
+          tone: 'success',
+          text: 'Pembayaran berhasil. Pesananmu akan diproses toko.',
+        });
+      } else if (outcomes.some((outcome) => outcome === 'pending')) {
+        setOnlinePaymentNotice({
+          tone: 'warning',
+          text: 'Pembayaranmu sedang diproses. Selesaikan dalam 24 jam agar pesanan tidak dibatalkan.',
+        });
+      } else {
+        setOnlinePaymentNotice({
+          tone: 'warning',
+          text: 'Pembayaran online belum selesai. Pesananmu sudah dibuat — selesaikan pembayaran dalam 24 jam.',
+        });
+      }
+    }
+
+    setCreatedOrders(created);
+    window.scrollTo({ top: 0 });
   }
 
-  if (!session) {
-    return <Navigate to={`/masuk?next=${encodeURIComponent(next)}`} replace />
-  }
-
-  const isLoading = shopQuery.isPending || shopQuery.isFetching
-
-  return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
-      <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
-          <Link to="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-              <Store className="size-5" aria-hidden="true" />
+  if (createdOrders.length > 0) {
+    const guidance =
+      paymentCategory === 'tunai'
+        ? 'Silakan bayar tunai di kasir toko saat mengambil pesanan. Tunjukkan kode pesanan ini kepada penjual.'
+        : paymentCategory === 'online'
+          ? 'Selesaikan pembayaran QRIS/VA dalam 24 jam agar pesananmu segera diproses toko.'
+          : 'Transfer ke rekening toko, lalu pesananmu akan diproses setelah pembayaran terkonfirmasi toko.';
+    const GuidanceIcon =
+      paymentCategory === 'tunai'
+        ? Banknote
+        : paymentCategory === 'online'
+          ? ShieldCheck
+          : Landmark;
+    const copyOrderCode = async (code: string) => {
+      try {
+        await navigator.clipboard.writeText(code);
+        setOrderCodeCopied(code);
+        window.setTimeout(() => setOrderCodeCopied(null), 2000);
+      } catch {
+        // Clipboard tidak tersedia (mis. browser lama) — kode tetap tampil untuk disalin manual.
+      }
+    };
+    return (
+      <CustomerShell>
+        <div className="mx-auto max-w-3xl px-4 py-10 md:px-6 md:py-16">
+          <div className="ratis-success-enter rounded-[24px] bg-white px-5 py-10 text-center shadow-[0_16px_40px_rgba(23,35,31,0.08)] ring-1 ring-[#E6DCCB] sm:px-10 sm:py-12">
+            <span className="ratis-success-icon relative mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-full bg-emerald-500/10 ring-1 ring-emerald-200">
+              <span className="ratis-success-heartbeat inline-flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm">
+                <Check size={26} strokeWidth={3} aria-hidden="true" />
+              </span>
             </span>
-            <span className="text-lg font-semibold text-ink">Ratis</span>
-          </Link>
-          <nav aria-label="Navigasi pelanggan" className="flex items-center gap-2">
-            <Link to="/keranjang" aria-label="Buka keranjang" className="inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-              <ShoppingCart className="size-5" aria-hidden="true" />
-            </Link>
-            <NotificationBell />
-            <CustomerProfileBox />
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative flex-1 w-full overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[280px] overflow-hidden border-b border-line bg-white">
-          <svg className="absolute inset-0 size-full text-line opacity-60">
-            <defs>
-              <pattern id="checkout-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#checkout-dot-grid)" />
-          </svg>
-          <div className="absolute -left-20 -top-24 size-72 rounded-full bg-primary-soft/55" />
-          <div className="absolute -right-16 -top-20 size-80 rounded-full bg-primary-soft/60" />
-          <div className="absolute bottom-6 left-12 size-14 rotate-12 rounded-xl border-2 border-primary/15" />
-          <div className="absolute -bottom-20 right-24 size-56 rounded-full border border-primary/15" />
-        </div>
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 size-80 rounded-full bg-primary-soft/35" />
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-16 left-8 hidden size-20 -rotate-12 rounded-xl border-2 border-primary/15 lg:block" />
-
-        <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-6 px-5 py-6 md:px-8">
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-              <div className="flex flex-col gap-1">
-                <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-slate-600">
-                  <Link to="/" className="rounded hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Beranda</Link>
-                  <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-                  <Link to="/keranjang" className="rounded hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Keranjang</Link>
-                  <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-                  <span className="font-semibold text-ink" aria-current="page">Checkout {shopName}</span>
-                </nav>
-                <h1 className="text-balance text-2xl font-bold text-ink">Checkout Pesanan</h1>
-                <p className="text-pretty text-sm text-slate-600">
-                  Lengkapi tujuan pemesanan dan metode pembayaran langsung ke toko untuk {shopName}.
-                </p>
-              </div>
-              <Link to="/keranjang" className={`${secondaryBtn} shrink-0 self-start sm:self-auto`}>
-                <ArrowLeft className="size-4" aria-hidden="true" /> Kembali ke keranjang
-              </Link>
-            </div>
-
-            <div aria-label="Tahapan pemesanan" className="inline-flex flex-wrap items-center gap-2 self-start rounded-2xl border border-line bg-slate-100/90 p-3">
-              <Link to="/keranjang" className="inline-flex items-center gap-1 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800 hover:opacity-90">
-                <CheckCircle2 className="size-3.5" aria-hidden="true" /> Tinjau keranjang
-              </Link>
-              <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
-                <ClipboardCheck className="size-3.5" aria-hidden="true" /> Checkout per toko
-              </span>
-              <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-slate-600">
-                <Store className="size-3.5 text-primary" aria-hidden="true" /> Bayar langsung ke toko
-              </span>
-            </div>
-          </div>
-
-          {formError && (
-            <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-100 p-3 text-sm text-red-800">
-              <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-              <span>{formError}</span>
-            </div>
-          )}
-
-          <form id="checkout-form" onSubmit={handleSubmit} noValidate className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-            <div className="flex flex-col gap-4 lg:col-span-7">
-              <section aria-labelledby="recipient-heading" className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                      <User className="size-5" aria-hidden="true" />
-                    </span>
-                    <h2 id="recipient-heading" className="text-lg font-semibold text-ink">Data Penerima</h2>
-                  </div>
-                  <Link to="/pelanggan/profil" className="text-xs font-semibold text-primary hover:underline">Ubah di Profil</Link>
-                </div>
-                <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1 rounded-xl border border-line bg-slate-50 p-3">
-                    <span className="text-xs text-slate-600">Nama penerima</span>
-                    <span className="text-sm font-semibold text-ink">{recipientName || '-'}</span>
-                  </div>
-                  <div className="flex flex-col gap-1 rounded-xl border border-line bg-slate-50 p-3">
-                    <span className="text-xs text-slate-600">Nomor HP aktif</span>
-                    <span className="text-sm font-semibold tabular-nums text-ink">{recipientPhone || '-'}</span>
-                  </div>
-                </div>
-                <p className="text-xs text-muted">Data penerima diambil dari akun dan tidak bisa diubah di sini. Tidak ada `paymentStatus` yang dikirim klien.</p>
-              </section>
-
-              <section aria-labelledby="fulfillment-heading" className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                    <MapPin className="size-5" aria-hidden="true" />
+            <h1 className="ratis-success-enter font-display mt-5 text-2xl font-semibold text-[#17231F] [animation-delay:90ms] sm:text-3xl">
+              Pesanan berhasil dibuat!
+            </h1>
+            <p className="ratis-success-enter mt-3 text-sm text-[#68766E] [animation-delay:150ms]">
+              {createdOrders.length > 1 ? 'Kode pesanan per toko' : 'Kode pesanan'}
+            </p>
+            <div className="ratis-success-enter mt-1.5 flex flex-wrap items-center justify-center gap-2 [animation-delay:190ms]">
+              {createdOrders.map((order) => (
+                <span key={order.id} className="inline-flex items-center gap-2">
+                  <span className="rounded-lg bg-[#F1E8D8] px-3 py-1.5 font-mono text-sm font-bold tracking-wide text-[#0B3B34]">
+                    {order.code}
                   </span>
-                  <div className="flex flex-col">
-                    <h2 id="fulfillment-heading" className="text-lg font-semibold text-ink">Tujuan Pemesanan</h2>
-                    <span className="text-xs text-muted">Pilih cara pengambilan atau pengantaran pesanan Anda</span>
-                  </div>
-                </div>
-
-                <div role="radiogroup" aria-labelledby="fulfillment-heading" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className={`relative flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition-colors ${fulfillment === 'ambil' ? 'border-primary bg-primary-soft/35' : 'border-line bg-white hover:bg-slate-50'}`}>
-                    <input type="radio" name="fulfillment" value="ambil" checked={fulfillment === 'ambil'} onChange={() => { setFulfillment('ambil'); setAddressError(null) }} className="mt-1 size-4 text-primary" />
-                    <div className="flex flex-col gap-1">
-                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink"><Store className="size-4 text-primary" aria-hidden="true" /> Ambil di tempat</span>
-                      <span className="text-xs text-slate-600">Ambil langsung di {shopName}{shopAddress ? `, ${shopAddress}` : ''}.</span>
-                    </div>
-                  </label>
-                  <label className={`relative flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition-colors ${fulfillment === 'antar' ? 'border-primary bg-primary-soft/35' : 'border-line bg-white hover:bg-slate-50'}`}>
-                    <input type="radio" name="fulfillment" value="antar" checked={fulfillment === 'antar'} onChange={() => setFulfillment('antar')} className="mt-1 size-4 text-primary" />
-                    <div className="flex flex-col gap-1">
-                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink"><Truck className="size-4 text-primary" aria-hidden="true" /> Kirim ke alamat</span>
-                      <span className="text-xs text-slate-600">Pesanan diantar ke alamat Anda (wajib isi alamat lengkap).</span>
-                    </div>
-                  </label>
-                </div>
-
-                {fulfillment === 'antar' && (
-                  <div className="flex flex-col gap-1 border-t border-line pt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="delivery-address" className="text-sm font-semibold text-ink">Alamat pengantaran <span className="text-red-600">*</span></label>
-                      <span className="text-xs tabular-nums text-muted">{address.length}/{ADDRESS_MAX}</span>
-                    </div>
-                    <textarea
-                      id="delivery-address"
-                      name="address"
-                      rows={3}
-                      maxLength={ADDRESS_MAX}
-                      value={address}
-                      onChange={(e) => { setAddress(e.target.value); if (addressError) setAddressError(null) }}
-                      placeholder="Masukkan jalan, nomor rumah, RT/RW, kelurahan, dan patokan (10–300 karakter)"
-                      aria-invalid={Boolean(addressError)}
-                      aria-describedby={addressError ? 'address-error' : undefined}
-                      className={`w-full rounded-xl border px-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/20 ${addressError ? 'border-red-400' : 'border-line focus:border-primary'}`}
-                    />
-                    {addressError && <p id="address-error" className="text-xs font-semibold text-red-600">{addressError}</p>}
-                  </div>
-                )}
-              </section>
-
-              <section aria-labelledby="note-heading" className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                      <MessageSquare className="size-5" aria-hidden="true" />
-                    </span>
-                    <h2 id="note-heading" className="text-lg font-semibold text-ink">Catatan untuk Toko <span className="text-xs font-normal text-muted">(Opsional)</span></h2>
-                  </div>
-                  <span className="text-xs tabular-nums text-muted">{note.length}/{NOTE_MAX}</span>
-                </div>
-                <textarea
-                  id="order-note"
-                  name="note"
-                  rows={2}
-                  maxLength={NOTE_MAX}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Contoh: Tolong pisahkan es atau siapkan pukul 14.00 WIB"
-                  className="w-full rounded-xl border border-line px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </section>
-
-              <section aria-labelledby="payment-heading" className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                    <Wallet className="size-5" aria-hidden="true" />
-                  </span>
-                  <div className="flex flex-col">
-                    <h2 id="payment-heading" className="text-lg font-semibold text-ink">Metode Pembayaran di Luar Sistem</h2>
-                    <span className="text-xs text-muted">Pilih cara pembayaran yang akan Anda lakukan langsung ke toko</span>
-                  </div>
-                </div>
-
-                <div role="radiogroup" aria-labelledby="payment-heading" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {PAYMENT_METHODS.map((method) => {
-                    const Icon = method.icon
-                    const active = paymentMethod === method.value
-                    return (
-                      <label key={method.value} className={`relative flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition-colors ${active ? 'border-primary bg-primary-soft/35' : 'border-line bg-white hover:bg-slate-50'}`}>
-                        <input type="radio" name="paymentMethod" value={method.value} checked={active} onChange={() => setPaymentMethod(method.value)} className="mt-1 size-4 text-primary" />
-                        <div className="flex flex-col gap-1">
-                          <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink"><Icon className="size-4 text-primary" aria-hidden="true" /> {method.label}</span>
-                          <span className="text-xs text-slate-600">{method.description}</span>
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-
-                <aside className="flex items-start gap-3 rounded-xl border border-line bg-primary-soft p-4">
-                  <Info className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-sm font-semibold text-ink">Pembayaran di luar sistem</h3>
-                    <p className="text-xs text-slate-600">Bayar langsung ke toko; Ratis tidak memproses pembayaran. Status pembayaran dicatat oleh toko setelah transaksi langsung.</p>
-                  </div>
-                </aside>
-              </section>
-            </div>
-
-            <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-5">
-              <div className="relative">
-                <div aria-hidden="true" className="absolute inset-0 hidden translate-x-2 translate-y-2 rounded-2xl border border-primary/15 bg-primary-soft/65 sm:block" />
-                <section aria-labelledby="order-summary-heading" className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-                  <div className="flex items-center justify-between gap-3 border-b border-line bg-primary-soft/40 px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-primary"><Receipt className="size-5" aria-hidden="true" /></span>
-                      <div className="flex flex-col">
-                        <h2 id="order-summary-heading" className="text-lg font-semibold text-ink">Ringkasan Pesanan</h2>
-                        <span className="text-xs text-slate-600">{shopName}</span>
-                      </div>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800"><CheckCircle2 className="size-3" aria-hidden="true" /> Aktif</span>
-                  </div>
-
-                  <div className="flex flex-col gap-4 p-6">
-                    {isLoading ? (
-                      <p className="flex items-center justify-center gap-2 py-4 text-xs text-muted"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> Memuat...</p>
-                    ) : items.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted">Keranjang toko ini kosong. <Link to="/keranjang" className="font-semibold text-primary hover:underline">Kembali ke keranjang</Link></p>
+                  <button
+                    type="button"
+                    onClick={() => void copyOrderCode(order.code)}
+                    aria-label={`Salin kode pesanan ${order.code}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#68766E] ring-1 ring-[#E6DCCB] transition hover:bg-[#F5F0E4] hover:text-[#0B3B34]"
+                  >
+                    {orderCodeCopied === order.code ? (
+                      <Check size={15} className="text-emerald-600" aria-hidden="true" />
                     ) : (
-                      <div className="divide-y divide-line">
-                        {items.map((it) => (
-                          <div key={it.productId} className={`flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 ${it.subtotal <= 0 ? 'opacity-60' : ''}`}>
-                            <div className="flex items-center gap-3">
-                              <img src={resolveImageUrl(it.imageUrl, PLACEHOLDER_PRODUCT)} alt={it.name} onError={(e) => onImageError(e, PLACEHOLDER_PRODUCT)} className="size-14 shrink-0 rounded-lg border border-line object-cover" />
-                              <div className="flex flex-col gap-1">
-                                <span className="text-sm font-semibold text-ink">{it.name}</span>
-                                <span className="text-xs text-muted tabular-nums">{it.quantity} {it.stockUnit} × {formatRupiah(it.unitPrice)}</span>
-                                {it.subtotal <= 0 && <span className="text-xs font-semibold text-red-700">Tidak ikut dihitung</span>}
-                                {it.priceChanged && <span className="text-xs text-amber-700">Harga diperbarui oleh toko.</span>}
-                              </div>
-                            </div>
-                            <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{formatRupiah(it.subtotal)}</span>
-                          </div>
-                        ))}
-                      </div>
+                      <Copy size={15} aria-hidden="true" />
                     )}
+                  </button>
+                  {orderCodeCopied === order.code ? (
+                    <span className="text-xs font-bold text-emerald-700">Tersalin</span>
+                  ) : null}
+                </span>
+              ))}
+            </div>
 
-                    <div className="flex flex-col gap-2 border-t border-line pt-3">
-                      <Row label={`Subtotal produk (${totalQty} item)`} value={formatRupiah(total)} />
-                      <Row label="Tujuan" value={fulfillment === 'antar' ? 'Kirim ke alamat' : 'Ambil di tempat'} />
-                      <Row label="Pembayaran" value={`${paymentMethod} (di luar sistem)`} />
-                      <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-line pt-3">
-                        <span className="text-sm font-semibold text-ink">Total pesanan</span>
-                        <span className="text-2xl font-bold tabular-nums text-primary">{formatRupiah(total)}</span>
-                      </div>
-                      <span className="text-xs text-muted">Harga, stok, dan total divalidasi ulang oleh server dalam satu transaksi.</span>
-                    </div>
+            <div className="ratis-success-enter mx-auto mt-6 flex max-w-md items-start gap-3 rounded-2xl bg-[#FAF7F1] p-4 text-left ring-1 ring-[#EFE7D7] [animation-delay:240ms]">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0F766E] ring-1 ring-[#E6DCCB]">
+                <GuidanceIcon size={17} aria-hidden="true" />
+              </span>
+              <p className="text-sm leading-relaxed text-[#44554D]">{guidance}</p>
+            </div>
 
-                    {hasBlockedItems && <p className="rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-800">Ada item stok habis / tidak tersedia; item tersebut dikecualikan dari pesanan.</p>}
-
-                    <button id="submit-order-btn" type="submit" disabled={submitting || orderableItems.length === 0} className={`${primaryBtn} w-full`}>
-                      <CheckCircle2 className="size-4" aria-hidden="true" /> Buat pesanan
-                    </button>
-                  </div>
-                </section>
-              </div>
-            </aside>
-          </form>
-        </div>
-      </main>
-
-      <CustomerFooter />
-
-      <ConfirmOrderDialog
-        open={confirmOpen}
-        submitting={submitting}
-        shopName={shopName}
-        shopAddress={shopAddress}
-        total={total}
-        totalQty={totalQty}
-        fulfillment={fulfillment}
-        paymentMethod={paymentMethod}
-        recipientName={recipientName}
-        onClose={() => !submitting && setConfirmOpen(false)}
-        onConfirm={confirmOrder}
-      />
-    </div>
-  )
-}
-
-function ConfirmOrderDialog({ open, submitting, shopName, shopAddress, total, totalQty, fulfillment, paymentMethod, recipientName, onClose, onConfirm }: {
-  open: boolean
-  submitting: boolean
-  shopName: string
-  shopAddress: string | null
-  total: number
-  totalQty: number
-  fulfillment: Fulfillment
-  paymentMethod: PaymentMethod
-  recipientName: string
-  onClose: () => void
-  onConfirm: () => void
-}) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !submitting) onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, submitting, onClose])
-
-  if (!open) return null
-
-  const checklist = [
-    `Pesanan untuk ${shopName} dibuat dengan status pending`,
-    fulfillment === 'antar' ? 'Pengiriman ke alamat Anda' : 'Ambil di tempat di toko',
-    `Pembayaran ${paymentMethod} di luar sistem`,
-    'Stok dikurangi tepat sekali; total dihitung ulang server',
-  ]
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4" role="dialog" aria-modal="true" aria-labelledby="checkout-confirm-title" aria-describedby="checkout-confirm-desc" onClick={() => !submitting && onClose()}>
-      <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-line bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-70">
-          <svg className="absolute inset-0 size-full text-line">
-            <defs><pattern id="confirm-dot-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="currentColor" /></pattern></defs>
-            <rect width="100%" height="100%" fill="url(#confirm-dot-grid)" />
-          </svg>
-          <span className="absolute -left-10 -top-10 size-32 rounded-full bg-primary-soft/70" />
-          <span className="absolute -right-12 -top-12 size-36 rounded-full border border-primary/15" />
-          <span className="absolute -bottom-12 left-1/2 size-40 -translate-x-1/2 rounded-full bg-primary-soft/50" />
-        </div>
-
-        <div className="relative z-10 flex flex-col gap-4 p-6">
-          <div aria-hidden="true" className="h-1.5 w-full -mt-6 -mx-6 mb-1 bg-gradient-to-r from-primary via-green-400 to-amber-300" />
-
-          <div className="flex items-start gap-3">
-            <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-green-500 text-white shadow-md"><ClipboardCheck className="size-6" aria-hidden="true" /></span>
-            <div className="flex flex-col gap-1">
-              <h2 id="checkout-confirm-title" className="text-xl font-bold text-ink">Konfirmasi buat pesanan</h2>
-              <p id="checkout-confirm-desc" className="text-sm text-slate-600">
-                Pesanan untuk <span className="font-semibold text-ink">{shopName}</span> senilai <span className="font-bold text-primary">{formatRupiah(total)}</span> akan dibuat dengan status <span className="font-semibold">pending</span>. Bayar langsung ke toko di luar sistem.
+            {paymentCategory === 'online' && onlinePaymentNotice ? (
+              <p
+                role="status"
+                className={`ratis-success-enter mx-auto mt-4 flex max-w-md items-start gap-2.5 rounded-2xl px-4 py-3 text-left text-sm font-semibold ring-1 [animation-delay:300ms] ${
+                  onlinePaymentNotice.tone === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                    : 'bg-[#FFFBEB] text-amber-900 ring-amber-200'
+                }`}
+              >
+                {onlinePaymentNotice.tone === 'success' ? (
+                  <CheckCircle2 size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{onlinePaymentNotice.text}</span>
               </p>
+            ) : null}
+
+            <div className="ratis-success-enter mx-auto mt-6 max-w-md rounded-2xl bg-[#FAF7F1] p-4 text-left ring-1 ring-[#EFE7D7] [animation-delay:320ms] sm:p-5">
+              <ul className="divide-y divide-[#EFE7D7]">
+                {createdOrders.flatMap((order) =>
+                  order.items.map((item, index) => (
+                    <li
+                      key={`${order.id}-${item.id}-${index}`}
+                      className="flex items-baseline justify-between gap-3 py-2 text-sm first:pt-0 last:pb-0"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold text-[#17231F]">
+                          {item.name}
+                        </span>
+                        <span className="block text-xs text-[#68766E]">
+                          {order.shop.name} • {item.quantity} × {formatRupiah(item.unitPrice)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-bold text-[#17231F]">
+                        {formatRupiah(item.subtotal)}
+                      </span>
+                    </li>
+                  )),
+                )}
+              </ul>
+              <dl className="mt-3 space-y-2 border-t border-dashed border-[#E3DCCB] pt-3 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[#68766E]">Pengiriman</dt>
+                  <dd className="font-bold text-[#17231F]">
+                    {FULFILLMENT_LABELS[fulfillment]}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[#68766E]">Pembayaran</dt>
+                  <dd className="font-bold text-[#17231F]">
+                    {PAYMENT_CHANNEL_LABELS[paymentSelection] ?? PAYMENT_LABELS[paymentCategory]}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-[#E3DCCB] pt-3">
+                  <dt className="font-bold text-[#17231F]">Total</dt>
+                  <dd className="text-lg font-extrabold text-[#0B3B34]">
+                    {formatRupiah(createdOrders.reduce((sum, order) => sum + order.total, 0))}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="ratis-success-enter mt-8 flex flex-wrap justify-center gap-3 [animation-delay:420ms]">
+              <Link
+                to="/"
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
+              >
+                Kembali ke Beranda <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link
+                to={backPath}
+                className="inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-bold text-[#0B3B34] ring-1 ring-[#0B3B34]/25 transition hover:bg-[#F1E8D8]"
+              >
+                {sourceProduct ? 'Kembali ke Detail Produk' : 'Kembali ke Keranjang'}
+              </Link>
             </div>
           </div>
+        </div>
+      </CustomerShell>
+    );
+  }
 
-          <div className="rounded-2xl border border-line bg-slate-50 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white border border-line text-primary"><Store className="size-5" aria-hidden="true" /></span>
-                <div className="flex flex-col"><span className="text-sm font-semibold text-ink">{shopName}</span>{shopAddress && <span className="text-xs text-muted">{shopAddress}</span>}</div>
+  if (productsQuery.isLoading) {
+    return (
+      <CustomerShell>
+        <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-10" aria-busy="true">
+          <span className="sr-only">Memuat produk checkout…</span>
+          <div aria-hidden="true" className="animate-pulse">
+            <div className="h-6 w-24 rounded-full bg-[#E3DCCB]" />
+            <div className="mt-3 h-9 w-52 rounded-xl bg-[#E3DCCB]" />
+            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_360px]">
+              <div className="space-y-4">
+                <div className="h-44 rounded-2xl bg-[#EAE3D3]" />
+                <div className="h-64 rounded-2xl bg-[#EAE3D3]" />
+                <div className="h-40 rounded-2xl bg-[#EAE3D3]" />
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800"><CheckCircle2 className="size-3" aria-hidden="true" /> Aktif</span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
-              <MiniStat label="Total item" value={`${totalQty} item`} />
-              <MiniStat label="Total pesanan" value={formatRupiah(total)} accent />
+              <div className="h-96 rounded-2xl bg-[#EAE3D3]" />
             </div>
           </div>
+        </div>
+      </CustomerShell>
+    );
+  }
 
-          <ul className="flex flex-col gap-2">
-            {checklist.map((text) => (
-              <li key={text} className="flex items-start gap-2 text-xs text-slate-600">
-                <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"><Check className="size-3" aria-hidden="true" /></span>
-                {text}
-              </li>
-            ))}
-          </ul>
-
-          <div className="flex items-start gap-2 rounded-xl border border-line bg-primary-soft p-3">
-            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-            <p className="text-xs text-slate-600">Bayar langsung ke toko; Ratis tidak memproses pembayaran. `paymentStatus` tidak dikirim klien; toko mencatat pembayaran. Pesanan tidak bisa diedit setelah dibuat.</p>
-          </div>
-
-          <p className="text-xs text-muted">Penerima: {recipientName || '-'}</p>
-
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" onClick={onClose} disabled={submitting} className={secondaryBtn}>Periksa lagi</button>
-            <button type="button" onClick={onConfirm} disabled={submitting} className={primaryBtn}>
-              {submitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
-              {submitting ? 'Membuat pesanan...' : 'Ya, buat pesanan'}
+  if (productsQuery.isError) {
+    return (
+      <CustomerShell>
+        <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-10">
+          <div className="flex flex-col items-center rounded-2xl bg-white px-6 py-14 text-center ring-1 ring-[#E6DCCB]">
+            <h1 className="text-lg font-extrabold text-[#17231F]">Gagal memuat produk checkout</h1>
+            <p className="mt-1 max-w-sm text-sm leading-relaxed text-[#68766E]">
+              Pastikan backend berjalan, lalu coba lagi. Isi keranjangmu tetap tersimpan di
+              perangkat ini.
+            </p>
+            <button
+              type="button"
+              onClick={() => void productsQuery.refetch()}
+              className="mt-6 inline-flex h-11 items-center rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
+            >
+              Coba Lagi
             </button>
           </div>
         </div>
+      </CustomerShell>
+    );
+  }
+
+  return (
+    <CustomerShell>
+      <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-10">
+        <Link
+          to={backPath}
+          className="inline-flex items-center gap-1 text-sm font-bold text-[#0F766E] transition hover:underline"
+        >
+          <ChevronLeft size={16} aria-hidden="true" />{' '}
+          {sourceProduct ? 'Kembali ke Detail Produk' : 'Kembali ke keranjang'}
+        </Link>
+        <h1 className="font-display mt-2 text-2xl font-semibold text-[#17231F] md:text-3xl">Checkout</h1>
+
+        {lines.length === 0 ? (
+          <div className="mt-6 flex flex-col items-center rounded-2xl bg-white px-6 py-14 text-center ring-1 ring-[#E6DCCB]">
+            <span className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#F1E8D8] text-[#0B3B34]">
+              <ShoppingBag size={28} aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 text-lg font-bold text-[#17231F]">Tidak ada produk untuk checkout</h2>
+            <p className="mt-1 max-w-sm text-sm leading-relaxed text-[#68766E]">
+              Tambahkan produk ke keranjang dulu, lalu centang produknya dan lanjut ke checkout.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link
+                to="/keranjang"
+                className="inline-flex h-11 items-center rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
+              >
+                Ke Keranjang
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-bold text-[#0B3B34] ring-1 ring-[#0B3B34]/25 transition hover:bg-[#F1E8D8]"
+              >
+                Mulai Belanja
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_360px]">
+            <div className="min-w-0 space-y-4">
+              {/* Metode pengiriman: pilih Ambil di Toko atau Diantar ke Alamat lewat tombol Ganti */}
+              <section
+                id="checkout-delivery-card"
+                aria-label="Metode pengiriman"
+                className="scroll-mt-24 rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB]"
+              >
+                <h2 className="text-[11px] font-bold tracking-[0.14em] text-[#68766E] uppercase">
+                  Metode Pengiriman
+                </h2>
+                <div className="mt-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-[#17231F]">
+                      {fulfillment === 'ambil' ? (
+                        <>
+                          <Store size={15} className="shrink-0 text-[#00AA13]" aria-hidden="true" />
+                          Ambil di Toko
+                        </>
+                      ) : (
+                        <>
+                          <MapPin size={15} className="shrink-0 text-[#00AA13]" aria-hidden="true" />
+                          <span className="truncate">
+                            {selectedAddress?.label?.trim() || 'Rumah'} • {recipientDisplayName}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    {fulfillment === 'ambil' ? (
+                      <p className="mt-1 text-sm leading-relaxed text-[#44554D]">{deliveryCardLine}</p>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFulfillmentPicker((value) => !value)}
+                    aria-expanded={showFulfillmentPicker}
+                    className="shrink-0 rounded-lg px-3 py-1.5 text-sm font-semibold text-[#0F766E] ring-1 ring-[#E6DCCB] transition hover:bg-[#F1E8D8]"
+                  >
+                    Ganti
+                  </button>
+                </div>
+
+                {showFulfillmentPicker ? (
+                  <div
+                    className="mt-4 grid gap-2 sm:grid-cols-2"
+                    role="radiogroup"
+                    aria-label="Pilih cara mendapatkan pesanan"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={fulfillment === 'ambil'}
+                      onClick={() => chooseFulfillment('ambil')}
+                      className={`flex items-start gap-3 rounded-xl p-4 text-left ring-1 transition ${
+                        fulfillment === 'ambil'
+                          ? 'bg-emerald-50 ring-[#0F766E]'
+                          : 'bg-white ring-[#E6DCCB] hover:ring-[#0F766E]/60'
+                      }`}
+                    >
+                      <Store size={20} className="mt-0.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                      <span>
+                        <span className="block text-sm font-bold text-[#17231F]">Ambil di Toko</span>
+                        <span className="mt-0.5 block text-[13px] leading-relaxed text-[#68766E]">
+                          Gratis — ambil langsung di toko, tanpa alamat pengiriman.
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={fulfillment === 'antar'}
+                      onClick={() => chooseFulfillment('antar')}
+                      className={`flex items-start gap-3 rounded-xl p-4 text-left ring-1 transition ${
+                        fulfillment === 'antar'
+                          ? 'bg-emerald-50 ring-[#0F766E]'
+                          : 'bg-white ring-[#E6DCCB] hover:ring-[#0F766E]/60'
+                      }`}
+                    >
+                      <Truck size={20} className="mt-0.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                      <span>
+                        <span className="block text-sm font-bold text-[#17231F]">Diantar ke Alamat</span>
+                        <span className="mt-0.5 block text-[13px] leading-relaxed text-[#68766E]">
+                          Bayar di muka dulu, pesanan diantar ke alamat dari profilmu.
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                ) : null}
+
+                {fulfillment === 'antar' && savedAddresses.length > 0 ? (
+                  <div
+                    className="mt-4 space-y-2"
+                    role="radiogroup"
+                    aria-label="Pilih alamat pengiriman"
+                  >
+                    {savedAddresses.map((addr) => {
+                      const selected = addr.id === selectedAddress?.id;
+                      const line = [
+                        addr.recipientName?.trim(),
+                        formatSavedAddress(addr),
+                        addr.phone?.trim(),
+                      ]
+                        .filter(Boolean)
+                        .join(', ');
+                      return (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            setSelectedAddressId(addr.id);
+                            setCheckoutError(null);
+                          }}
+                          className={`flex w-full items-center gap-3 rounded-xl p-4 text-left ring-1 transition ${
+                            selected
+                              ? 'bg-emerald-50 ring-[#00AA13]'
+                              : 'bg-white ring-[#E6DCCB] hover:ring-[#9AA79D]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ring-1 ${
+                              selected ? 'ring-[#00AA13]' : 'ring-[#C9C2B2]'
+                            }`}
+                          >
+                            {selected ? (
+                              <span className="h-2.5 w-2.5 rounded-full bg-[#00AA13]" />
+                            ) : null}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5 text-sm font-bold text-[#17231F]">
+                              <MapPin
+                                size={14}
+                                className={`shrink-0 ${selected ? 'text-[#00AA13]' : 'text-[#9AA79D]'}`}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">
+                                {addr.label?.trim() || 'Rumah'} •{' '}
+                                {addr.recipientName?.trim() || session?.name?.trim() || 'Penerima'}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 block text-[13px] leading-relaxed text-[#44554D]">
+                              {line}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {fulfillment === 'antar' && savedAddresses.length === 0 ? (
+                  <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900 ring-1 ring-amber-200">
+                    Kamu belum punya alamat tersimpan.{' '}
+                    <Link to="/profil?tab=alamat" className="font-bold hover:underline">
+                      Tambah alamat dulu di profil
+                    </Link>{' '}
+                    untuk pengantaran — atau pilih “Ambil di Toko” agar tidak perlu alamat.
+                  </p>
+                ) : null}
+
+                {checkoutError ? (
+                  <p role="alert" className="mt-3 text-[13px] font-semibold text-red-600">
+                    {checkoutError}
+                  </p>
+                ) : null}
+              </section>
+
+              {/* Produk per toko */}
+              {groups.map((group) => {
+                const shopNote = notesByShop[group.shopId] ?? '';
+                return (
+                  <section
+                    key={group.shopId}
+                    aria-label={`Produk dari toko ${group.shopName}`}
+                    className="rounded-2xl bg-white ring-1 ring-[#E6DCCB]"
+                  >
+                    <div className="flex items-center gap-2 px-4 pt-4 sm:px-5">
+                      <BadgeCheck
+                        size={18}
+                        className="shrink-0 fill-[#7C3AED] text-white"
+                        aria-label="Toko terverifikasi"
+                      />
+                      <h2 className="truncate text-sm font-bold text-[#17231F] sm:text-base">
+                        {group.shopName}
+                      </h2>
+                    </div>
+
+                    <div className="px-4 pt-3 pb-4 sm:px-5">
+                      {group.lines.map(({ product, flashSale, unitPrice, quantity, lineTotal }, lineIndex) => (
+                        <div
+                          key={product.id}
+                          className={lineIndex > 0 ? 'mt-4 border-t border-[#F3EFE6] pt-4' : ''}
+                        >
+                          <div className="flex gap-3">
+                            <ProductImage
+                              src={product.image}
+                              alt={product.name}
+                              seed={product.id}
+                              className="h-16 w-16 shrink-0 rounded-lg object-cover ring-1 ring-[#E6DCCB] sm:h-20 sm:w-20"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start gap-3">
+                                <h3 className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium text-[#17231F]">
+                                  {product.name}
+                                </h3>
+                                <p className="shrink-0 text-right text-sm font-bold whitespace-nowrap text-[#17231F]">
+                                  {quantity} × {formatRupiah(unitPrice)}
+                                  {flashSale ? (
+                                    <span className="block text-xs font-semibold text-[#9AA08F] line-through">
+                                      {formatRupiah(flashSale.originalPrice)}
+                                    </span>
+                                  ) : null}
+                                </p>
+                              </div>
+                              <p className="mt-0.5 truncate text-[13px] text-[#68766E]">
+                                {product.category}
+                              </p>
+                              {quantity > 1 ? (
+                                <p className="mt-0.5 text-[13px] font-semibold text-[#17231F]">
+                                  Subtotal {formatRupiah(lineTotal)}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      <div className="mt-4 ml-[76px] sm:ml-[92px]">
+                        <div className="rounded-lg border border-[#E6DCCB] px-4 py-3">
+                          <p className="text-sm font-bold text-[#17231F]">
+                            {fulfillment === 'ambil' ? 'Ambil di Toko (Gratis)' : 'Diantar ke Alamat'}
+                          </p>
+                          <p className="mt-0.5 text-[13px] leading-relaxed text-[#68766E]">
+                            {fulfillment === 'ambil'
+                              ? 'Ambil langsung di toko tempat produk ini.'
+                              : 'Diantar ke alamat pengirimanmu dari profil.'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="px-4 pb-3 sm:px-5">
+                      <div className="ml-[76px] border-t border-[#F3EFE6] pt-3 sm:ml-[92px]">
+                        <div className="flex items-center gap-2">
+                          <NotebookPen size={16} className="shrink-0 text-[#68766E]" aria-hidden="true" />
+                          {focusedNoteShopId === group.shopId || shopNote.trim().length > 0 ? (
+                            <>
+                              <label className="sr-only" htmlFor={`checkout-note-${group.shopId}`}>
+                                Catatan untuk {group.shopName}
+                              </label>
+                              <input
+                                id={`checkout-note-${group.shopId}`}
+                                type="text"
+                                maxLength={300}
+                                value={shopNote}
+                                onFocus={() => setFocusedNoteShopId(group.shopId)}
+                                onBlur={() => setFocusedNoteShopId(null)}
+                                onChange={(event) =>
+                                  setNotesByShop((prev) => ({
+                                    ...prev,
+                                    [group.shopId]: event.target.value,
+                                  }))
+                                }
+                                placeholder="1 catatan berlaku buat 1 pesanan. Jangan masukin data pribadi, ya."
+                                className="min-w-0 flex-1 bg-transparent text-sm text-[#17231F] placeholder:text-[#9AA79D] focus:outline-none"
+                              />
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => focusShopNote(group.shopId)}
+                              className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-[#17231F]"
+                            >
+                              Kasih Catatan
+                            </button>
+                          )}
+                          <span className="shrink-0 text-xs text-[#9AA79D]">{shopNote.length}/300</span>
+                          <ChevronRight size={15} className="shrink-0 text-[#9AA79D]" aria-hidden="true" />
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
+            {/* Metode pembayaran + ringkasan (kolom kanan) */}
+            <aside
+              aria-label="Metode pembayaran dan ringkasan"
+              className="overflow-hidden rounded-2xl bg-white ring-1 ring-[#E6DCCB] lg:sticky lg:top-24"
+            >
+              <div className="flex items-center justify-between gap-3 px-5 pt-5">
+                <h2 className="text-base font-bold text-[#17231F]">Metode Pembayaran</h2>
+                <button
+                  type="button"
+                  onClick={() => setPaymentExpanded((value) => !value)}
+                  className="shrink-0 text-sm font-bold text-[#00AA13] transition hover:underline"
+                >
+                  {paymentExpanded ? 'Tampilkan Lebih Sedikit' : 'Lihat Semua'}
+                </button>
+              </div>
+
+              <div className={paymentExpanded ? '' : 'max-h-[340px] overflow-y-auto'}>
+                <p className="px-5 pt-3 pb-1 text-[11px] font-bold tracking-[0.14em] text-[#9AA79D] uppercase">
+                  E-Wallet
+                </p>
+                <PaymentOptionRow
+                  selected={paymentSelection === 'gopay'}
+                  onSelect={() => setPaymentSelection('gopay')}
+                  leading={
+                    <img src="/payment-logos/gopay.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="GoPay"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'ovo'}
+                  onSelect={() => setPaymentSelection('ovo')}
+                  leading={
+                    <img src="/payment-logos/ovo.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="OVO"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'dana'}
+                  onSelect={() => setPaymentSelection('dana')}
+                  leading={
+                    <img src="/payment-logos/dana.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="DANA"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'shopeepay'}
+                  onSelect={() => setPaymentSelection('shopeepay')}
+                  leading={
+                    <img src="/payment-logos/shopeepay.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="ShopeePay"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'qris'}
+                  onSelect={() => setPaymentSelection('qris')}
+                  leading={
+                    <img src="/payment-logos/qris.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="QRIS"
+                  desc="Semua e-wallet & mobile banking"
+                />
+
+                <p className="px-5 pt-4 pb-1 text-[11px] font-bold tracking-[0.14em] text-[#9AA79D] uppercase">
+                  Bank Transfer
+                </p>
+                <PaymentOptionRow
+                  selected={paymentSelection === 'va-bca'}
+                  onSelect={() => setPaymentSelection('va-bca')}
+                  leading={
+                    <img src="/payment-logos/bca.png" alt="" draggable={false} className="max-h-5 w-auto max-w-10 object-contain" />
+                  }
+                  title="BCA Virtual Account"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'va-bri'}
+                  onSelect={() => setPaymentSelection('va-bri')}
+                  leading={
+                    <img src="/payment-logos/bri.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="BRI Virtual Account"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'va-mandiri'}
+                  onSelect={() => setPaymentSelection('va-mandiri')}
+                  leading={
+                    <img src="/payment-logos/mandiri.png" alt="" draggable={false} className="max-h-6 w-auto max-w-10 object-contain" />
+                  }
+                  title="Mandiri Virtual Account"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'va-bni'}
+                  onSelect={() => setPaymentSelection('va-bni')}
+                  leading={
+                    <img src="/payment-logos/bni.png" alt="" draggable={false} className="max-h-5 w-auto max-w-10 object-contain" />
+                  }
+                  title="BNI Virtual Account"
+                />
+                <PaymentOptionRow
+                  selected={paymentSelection === 'transfer'}
+                  onSelect={() => setPaymentSelection('transfer')}
+                  leading={<Landmark size={22} className="text-[#0F766E]" aria-hidden="true" />}
+                  title="Transfer Manual"
+                  desc="Transfer manual ke rekening toko"
+                />
+
+                <p className="px-5 pt-4 pb-1 text-[11px] font-bold tracking-[0.14em] text-[#9AA79D] uppercase">
+                  Pembayaran di Toko
+                </p>
+                <PaymentOptionRow
+                  selected={paymentSelection === 'tunai'}
+                  disabled={fulfillment === 'antar'}
+                  onSelect={() => setPaymentSelection('tunai')}
+                  leading={<Banknote size={22} className="text-[#0F766E]" aria-hidden="true" />}
+                  title="Tunai di Toko"
+                  desc={
+                    fulfillment === 'antar'
+                      ? 'Hanya untuk ambil di toko'
+                      : 'Bayar tunai di kasir saat pengambilan'
+                  }
+                />
+                <div className="pb-2" />
+              </div>
+
+              <div className="border-t border-[#F3EFE6] px-5 py-4">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[#68766E]">Subtotal ({totalQuantity} item)</dt>
+                    <dd className="font-bold whitespace-nowrap text-[#17231F]">
+                      {formatRupiah(subtotal + discountTotal)}
+                    </dd>
+                  </div>
+                  {discountTotal > 0 ? (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-[#68766E]">Diskon Barang</dt>
+                      <dd className="font-bold whitespace-nowrap text-[#00AA13]">
+                        −{formatRupiah(discountTotal)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[#68766E]">Pengiriman</dt>
+                    <dd
+                      className={`font-bold whitespace-nowrap ${
+                        fulfillment === 'ambil' ? 'text-[#00AA13]' : 'text-[#17231F]'
+                      }`}
+                    >
+                      {fulfillment === 'ambil' ? 'Gratis' : '—'}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-dashed border-[#E6DCCB] pt-3">
+                  <span className="text-sm font-bold text-[#17231F]">Total Tagihan</span>
+                  <span className="text-lg font-extrabold whitespace-nowrap text-[#17231F]">
+                    {formatRupiah(subtotal)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCreateOrder()}
+                  disabled={payingOnline || submitting}
+                  className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#00AA13] text-sm font-bold text-white transition hover:bg-[#00930f] disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {submitting || payingOnline ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" aria-hidden="true" />{' '}
+                      {paymentCategory === 'online' ? 'Membuka pembayaran…' : 'Membuat pesanan…'}
+                    </>
+                  ) : paymentCategory === 'online' ? (
+                    <>
+                      <ShieldCheck size={17} aria-hidden="true" /> Bayar Sekarang
+                    </>
+                  ) : (
+                    'Buat Pesanan'
+                  )}
+                </button>
+                <p className="mt-2 text-center text-xs leading-relaxed text-[#68766E]">
+                  {paymentCategory === 'tunai'
+                    ? 'Bayar tunai di kasir saat mengambil pesanan.'
+                    : paymentCategory === 'online'
+                      ? 'Selesaikan pembayaran online dalam 24 jam setelah pesanan dibuat.'
+                      : 'Pesanan diproses setelah pembayaran transfer terkonfirmasi toko.'}
+                </p>
+                <p className="mt-1 text-center text-[11px] leading-relaxed text-[#9AA79D]">
+                  Dengan melanjutkan, kamu menyetujui syarat &amp; ketentuan Lapaku.
+                </p>
+              </div>
+            </aside>
+          </div>
+        )}
       </div>
-    </div>
-  )
+    </CustomerShell>
+  );
 }
 
-function MiniStat({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+function PaymentOptionRow({
+  selected,
+  disabled = false,
+  onSelect,
+  leading,
+  title,
+  desc,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  leading: ReactNode;
+  title: string;
+  desc?: string;
+}) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-xl bg-white border border-line p-2">
-      <span className="text-xs text-muted">{label}</span>
-      <span className={`text-sm font-bold tabular-nums ${accent ? 'text-primary' : 'text-ink'}`}>{value}</span>
-    </div>
-  )
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      className={`flex w-full items-center gap-3 px-5 py-3 text-left transition ${
+        disabled ? 'cursor-not-allowed opacity-45' : 'hover:bg-[#FAF7F1]'
+      }`}
+    >
+      <span className="flex w-10 shrink-0 items-center justify-center">{leading}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-[#17231F]">{title}</span>
+        {desc ? <span className="block truncate text-xs text-[#68766E]">{desc}</span> : null}
+      </span>
+      <span
+        aria-hidden="true"
+        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ring-1 ${
+          selected ? 'ring-[#00AA13]' : 'ring-[#C9C2B2]'
+        }`}
+      >
+        {selected ? <span className="h-2.5 w-2.5 rounded-full bg-[#00AA13]" /> : null}
+      </span>
+    </button>
+  );
 }
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-sm text-muted">{label}</span>
-      <span className="text-sm font-semibold text-ink">{value}</span>
-    </div>
-  )
-}
-
-const primaryBtn =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
-const secondaryBtn =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60'

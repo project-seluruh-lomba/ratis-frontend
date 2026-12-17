@@ -43,7 +43,7 @@ function formatRupiah(value: number) {
 }
 
 function isPaidStatus(value: string) {
-  return ['lunas', 'paid', 'settled', 'sukses', 'berhasil'].includes(
+  return ['dibayar', 'lunas', 'paid', 'settled', 'sukses', 'berhasil'].includes(
     value.toLowerCase(),
   )
 }

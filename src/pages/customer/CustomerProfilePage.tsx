@@ -1,525 +1,1237 @@
-import { useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowLeft,
-  Bell,
-  Calendar,
+  CalendarDays,
   Check,
   CheckCircle2,
-  ChevronRight,
-  Clock,
-  ExternalLink,
-  Info,
+  Eye,
+  EyeOff,
+  Home,
   KeyRound,
+  Loader2,
+  Lock,
   LogOut,
   MapPin,
+  Package,
   Pencil,
-  Plus,
   Phone,
+  Plus,
+  Search,
   Settings,
-  ShieldCheck,
   ShoppingBag,
-  ShoppingCart,
-  Store,
   Trash2,
-  User,
-  X,
-  XCircle,
-} from 'lucide-react'
-import { authApi } from '../../lib/api/services'
-import { clearCustomerSession, getCustomerSession } from '../../lib/customer-auth'
-import { openCustomerNotifications } from '../../lib/customer-notifications'
-import { CART_CHANGE_EVENT, getCartItemCount } from '../../lib/cart'
+  UserRound,
+} from 'lucide-react';
+import AddAddressModal from '../../components/customer/AddAddressModal';
+import CustomerShell from '../../components/customer/CustomerShell';
+import { formatRupiah } from '../../components/customer/ui';
 import {
+  CUSTOMER_MANUAL_AVATAR_URL,
+  changeCustomerPassword,
+  clearCustomerSession,
+  fetchCustomerProfile,
+  getCustomerAvatarUrl,
+  getCustomerSession,
+  saveCustomerSession,
+  signCustomerAvatarUpload,
+  updateCustomerAvatar,
+  updateCustomerProfile,
+  uploadAvatarToCloudinary,
+  type CustomerProfile,
+} from '../../lib/customer-auth';
+import { getCustomerCartCount } from '../../lib/customer/cart';
+import { customerOrdersApi } from '../../lib/api/services';
+import {
+  deleteAddressOnServer,
   formatSavedAddress,
-  googleMapsEmbedUrl,
-  googleMapsSearchUrl,
-  makeId,
   readAddresses,
   saveAddresses,
+  setDefaultAddressOnServer,
+  syncAddressesFromServer,
   type SavedAddress,
-} from '../../lib/addresses'
-import CustomerFooter from '../../components/customer/CustomerFooter'
-import NotificationBell from '../../components/customer/NotificationBell'
-import CustomerProfileBox from '../../components/customer/CustomerProfileBox'
+} from '../../lib/addresses';
 
-const NAME_MIN = 2
-const PHONE_MIN = 8
+type ProfileTab = 'pengaturan' | 'pesanan' | 'alamat';
 
-type AddressFormErrors = {
-  label?: string
-  detail?: string
-  kelurahan?: string
-  kecamatan?: string
-  city?: string
-  postalCode?: string
+const TAB_LABELS: Record<ProfileTab, string> = {
+  pengaturan: 'Pengaturan',
+  pesanan: 'Pesanan Saya',
+  alamat: 'Alamat Pengiriman',
+};
+
+const ORDER_FULFILLMENT_LABELS: Record<string, string> = {
+  ambil: 'Ambil di Toko',
+  antar: 'Diantar ke Alamat',
+};
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: 'Menunggu Diproses',
+  diproses: 'Sedang Diproses',
+  selesai: 'Selesai',
+  dibatalkan: 'Dibatalkan',
+};
+
+function formatMemberDate(iso: string): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(iso));
 }
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+function formatOrderDate(iso: string): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date(iso));
 }
-
-function formatDate(iso?: string | null): string {
-  if (!iso) return '-'
-  try {
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return iso
-    return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric' }).format(d)
-  } catch {
-    return iso
-  }
-}
-
-const orderStatus = [
-  { key: 'pending', label: 'Pending', icon: Clock, tone: 'bg-amber-100 text-amber-800', href: '/pelanggan/pesanan?status=pending' },
-  { key: 'diproses', label: 'Diproses', icon: Settings, tone: 'bg-blue-100 text-blue-800', href: '/pelanggan/pesanan?status=diproses' },
-  { key: 'selesai', label: 'Selesai', icon: CheckCircle2, tone: 'bg-green-100 text-green-800', href: '/pelanggan/pesanan?status=selesai' },
-  { key: 'dibatalkan', label: 'Dibatalkan', icon: XCircle, tone: 'bg-red-100 text-red-800', href: '/pelanggan/pesanan?status=dibatalkan' },
-] as const
 
 export default function CustomerProfilePage() {
-  const navigate = useNavigate()
-  const session = getCustomerSession()
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [session] = useState(() => getCustomerSession());
+  const [profileData, setProfileData] = useState<CustomerProfile | null>(null);
+  // Pesanan saya dari server (bukan lagi simpanan lokal perangkat) — tiap kartu
+  // tertaut ke halaman detail pesanan `/pelanggan/pesanan/:id`.
+  const ordersQuery = useQuery({
+    queryKey: ['customer-orders', session?.id ?? session?.email ?? 'anon'],
+    queryFn: () => customerOrdersApi.listMine({ limit: 50, page: 1 }),
+    enabled: Boolean(session),
+  });
+  const orders = ordersQuery.data?.data ?? [];
+  const [cartCount] = useState(() => getCustomerCartCount());
 
-  const [name, setName] = useState(session?.name ?? '')
-  const [phone, setPhone] = useState(session?.phone ?? '')
-  const [email, setEmail] = useState(session?.email ?? '')
-  const [toast, setToast] = useState<string | null>(null)
-  const [logoutOpen, setLogoutOpen] = useState(false)
-  const [cartCount, setCartCount] = useState(() => getCartItemCount())
-  const [addresses, setAddresses] = useState<SavedAddress[]>(() => readAddresses())
-  const [addOpen, setAddOpen] = useState(false)
-  const [newLabel, setNewLabel] = useState('')
-  const [newDetail, setNewDetail] = useState('')
-  const [newKelurahan, setNewKelurahan] = useState('')
-  const [newKecamatan, setNewKecamatan] = useState('')
-  const [newCity, setNewCity] = useState('')
-  const [newPostalCode, setNewPostalCode] = useState('')
-  const [addressErrors, setAddressErrors] = useState<AddressFormErrors>({})
+  const nextPath = searchParams.get('next');
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(() => {
+    if (tabParam === 'pesanan' || tabParam === 'alamat' || tabParam === 'pengaturan') {
+      return tabParam;
+    }
+    // Dari checkout (belum ada alamat): langsung ke tab alamat.
+    return nextPath === '/checkout' ? 'alamat' : 'pengaturan';
+  });
 
-  const meQuery = useQuery({ queryKey: ['auth-me'], queryFn: () => authApi.me(), enabled: Boolean(session), retry: false })
+  const displayName = profileData?.name ?? session?.name ?? 'Tamu';
+  const displayEmail = profileData?.email ?? session?.email ?? '';
+  const authProvider = profileData?.authProvider ?? session?.authProvider ?? 'email';
+  const isGoogle = authProvider === 'google';
+  const avatarSrc = getCustomerAvatarUrl(
+    profileData
+      ? {
+          ...(session ?? {
+            id: '',
+            email: displayEmail,
+            name: displayName,
+            phone: null,
+            avatarUrl: null,
+            role: 'CUSTOMER' as const,
+            token: '',
+            loginAt: '',
+          }),
+          avatarUrl: profileData.avatarUrl ?? session?.avatarUrl ?? null,
+          authProvider: profileData.authProvider,
+        }
+      : session,
+  );
 
+  // Segarkan data profil dari server bila backend tersedia; bila gagal
+  // (mis. backend mati), data sesi lokal tetap dipakai.
   useEffect(() => {
-    const me = meQuery.data
-    if (!me) return
-    setName(me.name ?? '')
-    setPhone(me.phone ?? '')
-    setEmail(me.email ?? '')
-  }, [meQuery.data])
-
-  useEffect(() => {
-    const sync = () => setCartCount(getCartItemCount())
-    sync()
-    window.addEventListener(CART_CHANGE_EVENT, sync)
-    window.addEventListener('storage', sync)
+    if (!session) return;
+    let cancelled = false;
+    fetchCustomerProfile()
+      .then((profile) => {
+        if (cancelled) return;
+        setProfileData(profile);
+        setFullName(profile.name);
+        setPhoneNumber(profile.phone ?? '');
+        // Sinkronkan avatar sesi lokal dengan server (mis. foto Google hasil login).
+        if (session && profile.avatarUrl && profile.avatarUrl !== session.avatarUrl) {
+          saveCustomerSession({ ...session, avatarUrl: profile.avatarUrl });
+        }
+      })
+      .catch(() => undefined);
     return () => {
-      window.removeEventListener(CART_CHANGE_EVENT, sync)
-      window.removeEventListener('storage', sync)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 3500)
-    return () => clearTimeout(t)
-  }, [toast])
-
-  useEffect(() => {
-    if (!logoutOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLogoutOpen(false)
-    }
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [logoutOpen])
-
-  if (!session) return <Navigate to={`/masuk?next=${encodeURIComponent('/pelanggan/profil')}`} replace />
-
-  const me = meQuery.data
-  const isActive = me?.isActive ?? true
-  const role = me?.role ?? session.role ?? 'CUSTOMER'
-  const createdAt = me?.createdAt ?? null
-  const displayName = name || session.name || 'Pelanggan'
-  const displayEmail = email || session.email || ''
-  const profileComplete = Boolean(name.trim().length >= NAME_MIN && phone.trim().length >= PHONE_MIN && displayEmail)
-
-  function persistAddresses(next: SavedAddress[]) {
-    setAddresses(next)
-    saveAddresses(next)
-  }
-
-  function clearAddressError(field: keyof AddressFormErrors) {
-    setAddressErrors((current) => ({ ...current, [field]: undefined }))
-  }
-
-  function resetAddressForm() {
-    setNewLabel('')
-    setNewDetail('')
-    setNewKelurahan('')
-    setNewKecamatan('')
-    setNewCity('')
-    setNewPostalCode('')
-    setAddressErrors({})
-  }
-
-  function addAddress(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const label = newLabel.trim()
-    const detail = newDetail.trim()
-    const kelurahan = newKelurahan.trim()
-    const kecamatan = newKecamatan.trim()
-    const city = newCity.trim()
-    const postalCode = newPostalCode.trim()
-
-    const errors: AddressFormErrors = {}
-    if (!label) errors.label = 'Label alamat wajib diisi.'
-    if (!detail) errors.detail = 'Alamat jalan & nomor rumah wajib diisi.'
-    if (!kelurahan) errors.kelurahan = 'Kelurahan/desa wajib diisi.'
-    if (!kecamatan) errors.kecamatan = 'Kecamatan wajib diisi.'
-    if (!city) errors.city = 'Kota/kabupaten wajib diisi.'
-    if (!/^\d{5}$/.test(postalCode)) errors.postalCode = 'Kode pos harus 5 digit angka.'
-    setAddressErrors(errors)
-    if (Object.keys(errors).length > 0) return
-
-    const isDefault = addresses.length === 0
-    persistAddresses([
-      ...addresses,
-      { id: makeId(), label, detail, kelurahan, kecamatan, city, postalCode, isDefault },
-    ])
-    resetAddressForm()
-    setAddOpen(false)
-    setToast(`Alamat "${label}" berhasil ditambahkan.`)
-  }
-
-  function removeAddress(id: string) {
-    const next = addresses.filter((a) => a.id !== id)
-    if (next.length > 0 && !next.some((a) => a.isDefault)) next[0] = { ...next[0], isDefault: true }
-    persistAddresses(next)
-    setToast('Alamat tersimpan dihapus.')
-  }
-
-  function setDefaultAddress(id: string) {
-    persistAddresses(addresses.map((a) => ({ ...a, isDefault: a.id === id })))
-  }
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function handleLogout() {
-    clearCustomerSession()
-    setLogoutOpen(false)
-    navigate('/masuk', { replace: true })
+    clearCustomerSession();
+    navigate('/masuk', { replace: true });
   }
 
-  return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans text-ink antialiased">
-      <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
-          <Link to="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white"><Store className="size-5" aria-hidden="true" /></span>
-            <span className="text-lg font-semibold text-ink">Ratis</span>
-          </Link>
-          <nav aria-label="Navigasi pelanggan" className="flex items-center gap-2">
-            <Link to="/keranjang" aria-label={`Buka keranjang, ${cartCount} item`} className="relative inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-              <ShoppingCart className="size-5" aria-hidden="true" />
-              <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-green-700 px-1 text-xs font-semibold tabular-nums text-white">{cartCount > 99 ? '99+' : cartCount}</span>
-            </Link>
-            <NotificationBell />
-            <CustomerProfileBox key={displayName} />
-          </nav>
-        </div>
-      </header>
+  // Ganti foto profil: signed upload langsung ke Cloudinary, URL disimpan ke profil.
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarSuccess, setAvatarSuccess] = useState(false);
 
-      {toast && (
-        <div role="status" aria-live="polite" className="fixed right-4 top-20 z-40 flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-3 shadow-lg">
-          <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700"><Check className="size-3.5" aria-hidden="true" /></span>
-          <span className="text-sm font-semibold text-ink">{toast}</span>
-        </div>
-      )}
+  async function handleAvatarFileSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || uploadingAvatar) return;
 
-      <main className="relative flex-1 w-full overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[300px] overflow-hidden border-b border-line bg-white">
-          <svg className="absolute inset-0 size-full text-line opacity-60"><defs><pattern id="profile-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.5" fill="currentColor" /></pattern></defs><rect width="100%" height="100%" fill="url(#profile-dot-grid)" /></svg>
-          <div className="absolute -left-20 -top-24 size-72 rounded-full bg-primary-soft/55" />
-          <div className="absolute -right-16 -top-20 size-80 rounded-full bg-primary-soft/60" />
-          <div className="absolute bottom-6 left-12 size-14 rotate-12 rounded-xl border-2 border-primary/15" />
-          <div className="absolute -bottom-20 right-24 size-56 rounded-full border border-primary/15" />
-        </div>
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 size-80 rounded-full bg-primary-soft/35" />
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setAvatarError('Foto harus gambar JPG, PNG, atau WebP.');
+      setAvatarSuccess(false);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('Ukuran foto maksimal 5 MB.');
+      setAvatarSuccess(false);
+      return;
+    }
 
-        <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-8 px-5 py-6 md:px-8">
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-              <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-slate-600">
-                <Link to="/" className="inline-flex items-center gap-1 rounded hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><ArrowLeft className="size-4" aria-hidden="true" /> Beranda</Link>
-                <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-                <span className="font-semibold text-ink" aria-current="page">Profil Saya</span>
-              </nav>
-              <span className="inline-flex items-center gap-1 self-start rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary sm:self-auto"><ShieldCheck className="size-3.5" aria-hidden="true" /> Akun pelanggan aktif</span>
-            </div>
-            <div className="flex flex-col gap-1"><h1 className="text-balance text-2xl font-bold text-ink">Profil saya</h1><p className="max-w-prose text-pretty text-sm text-slate-600">Kelola data akun pelanggan, alamat pengantaran tersimpan, serta akses cepat ke riwayat pesanan dan notifikasi Anda.</p></div>
-          </div>
+    setAvatarError(null);
+    setAvatarSuccess(false);
+    setUploadingAvatar(true);
+    try {
+      const sign = await signCustomerAvatarUpload();
+      const secureUrl = await uploadAvatarToCloudinary(file, sign);
+      const updated = await updateCustomerAvatar(secureUrl);
+      setProfileData(updated);
+      setAvatarSuccess(true);
+    } catch (error) {
+      setAvatarError(
+        error instanceof Error ? error.message : 'Gagal mengunggah foto profil. Coba lagi.',
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
 
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-            <div className="flex flex-col gap-6 lg:col-span-5">
-              <section aria-labelledby="identity-heading" className="relative">
-                <div aria-hidden="true" className="absolute inset-0 hidden translate-x-2.5 translate-y-2.5 rounded-2xl border border-primary/15 bg-primary-soft/75 sm:block" />
-                <div className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-                  <div aria-hidden="true" className="relative h-28 overflow-hidden border-b border-line bg-primary-soft/70">
-                    <svg className="absolute inset-0 size-full text-primary/20"><defs><pattern id="card-banner-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="currentColor" /></pattern></defs><rect width="100%" height="100%" fill="url(#card-banner-dots)" /></svg>
-                    <span className="absolute -left-8 -top-10 size-36 rounded-full bg-primary/15" />
-                    <span className="absolute -bottom-14 right-6 size-44 rounded-full border border-primary/20 bg-white/75" />
-                    <span className="absolute right-8 top-4 size-8 rotate-12 rounded-lg border-2 border-primary/25" />
-                  </div>
-                  <div className="flex flex-col gap-4 px-6 pb-6">
-                    <div className="relative z-10 -mt-10 flex items-end justify-between gap-3">
-                      <span className="inline-flex size-20 shrink-0 items-center justify-center rounded-full border-4 border-white bg-primary text-2xl font-bold text-white shadow-sm">{initials(displayName)}</span>
-                      <div className="flex flex-wrap items-center gap-1 pb-1">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary"><User className="size-3.5" aria-hidden="true" /> Pelanggan</span>
-                        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${isActive ? 'bg-green-100 text-green-800' : 'bg-slate-200 text-slate-600'}`} role="status"><CheckCircle2 className="size-3.5" aria-hidden="true" />{isActive ? 'Aktif' : 'Nonaktif'}</span>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-1"><h2 id="identity-heading" className="text-lg font-semibold text-ink">{displayName}</h2><span className="text-xs text-muted">{displayEmail}</span></div>
+  // ------------------------------------------------------------------
+  // Tab Pengaturan: informasi pribadi (PRD P11)
+  // ------------------------------------------------------------------
+  const [fullName, setFullName] = useState(session?.name ?? '');
+  const [phoneNumber, setPhoneNumber] = useState(session?.phone ?? '');
+  const [profileErrors, setProfileErrors] = useState<{ name?: string; phone?: string }>({});
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-                    <div className="grid grid-cols-1 gap-2">
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-slate-50 p-3"><span className="inline-flex items-center gap-1 text-xs text-muted"><Phone className="size-4 text-primary" aria-hidden="true" /> Nomor HP</span><span className="text-xs font-semibold tabular-nums text-ink">{phone || '-'}</span></div>
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-slate-50 p-3"><span className="inline-flex items-center gap-1 text-xs text-muted"><ShieldCheck className="size-4 text-primary" aria-hidden="true" /> Peran</span><span className="text-xs font-semibold text-ink">{role === 'CUSTOMER' ? 'Pelanggan (CUSTOMER)' : String(role)}</span></div>
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-slate-50 p-3"><span className="inline-flex items-center gap-1 text-xs text-muted"><Calendar className="size-4 text-primary" aria-hidden="true" /> Terdaftar sejak</span><span className="text-xs font-semibold tabular-nums text-ink">{formatDate(createdAt)}</span></div>
-                    </div>
+  async function handleUpdateProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingProfile) return;
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex flex-col gap-1 rounded-xl border border-line bg-slate-50 p-3"><span className="text-xs text-slate-600">Alamat tersimpan</span><span className="text-lg font-bold tabular-nums text-ink">{addresses.length}</span></div>
-                      <div className="flex flex-col gap-1 rounded-xl border border-line bg-slate-50 p-3"><span className="text-xs text-slate-600">Kelengkapan profil</span><span className="text-lg font-bold tabular-nums text-primary">{profileComplete ? '100%' : '50%'}</span></div>
-                    </div>
-                    <div className="rounded-xl border border-primary/20 bg-primary-soft/45 p-3"><div className="mb-1 flex items-center justify-between text-xs font-semibold text-ink"><span>Kelengkapan profil</span><span className="text-primary tabular-nums">{profileComplete ? '100%' : '50%'}</span></div><div className="h-2 w-full overflow-hidden rounded-full border border-line bg-white"><div className={`h-full rounded-full bg-primary ${profileComplete ? 'w-full' : 'w-1/2'}`} /></div></div>
+    const nextErrors: { name?: string; phone?: string } = {};
+    if (fullName.trim().length < 2) nextErrors.name = 'Nama lengkap minimal 2 karakter.';
+    else if (fullName.trim().length > 100) nextErrors.name = 'Nama maksimal 100 karakter.';
+    if (!isGoogle) {
+      const digits = phoneNumber.replace(/\D/g, '');
+      if (!phoneNumber.trim()) nextErrors.phone = 'Nomor HP wajib diisi.';
+      else if (digits.length < 9 || digits.length > 15)
+        nextErrors.phone = 'Nomor HP belum benar.';
+    }
+    setProfileErrors(nextErrors);
+    setProfileError(null);
+    setProfileSuccess(false);
+    if (Object.keys(nextErrors).length > 0) return;
 
-                    <div className="flex items-start gap-2 rounded-xl border border-line bg-slate-50 p-3"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /><p className="text-pretty text-xs text-slate-600">Perubahan nama atau nomor HP tidak mengubah riwayat snapshot pesanan sebelumnya.</p></div>
+    setSavingProfile(true);
+    try {
+      const updated = await updateCustomerProfile({
+        name: fullName,
+        phone: isGoogle ? undefined : phoneNumber,
+      });
+      setProfileData(updated);
+      setFullName(updated.name);
+      setProfileSuccess(true);
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'Gagal memperbarui profil. Coba lagi.',
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
-                    <Link to="/pelanggan/profil/ubah" className={`${primaryBtn} w-full`}><Pencil className="size-4" aria-hidden="true" /> Ubah data profil</Link>
-                  </div>
-                </div>
-              </section>
-            </div>
+  // ------------------------------------------------------------------
+  // Tab Pengaturan: ganti kata sandi (PRD P12)
+  // ------------------------------------------------------------------
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordErrors, setPasswordErrors] = useState<{
+    current?: string;
+    next?: string;
+    confirm?: string;
+  }>({});
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
-            <div className="flex flex-col gap-6 lg:col-span-7">
-              <section aria-label="Status pesanan saya" className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-3"><div className="flex flex-col gap-1"><h2 className="text-lg font-semibold text-ink">Pesanan saya</h2><p className="text-xs text-muted">Pantau status transaksi Anda secara langsung.</p></div><Link to="/pelanggan/pesanan" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline">Lihat riwayat <ChevronRight className="size-4" aria-hidden="true" /></Link></div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {orderStatus.map((s) => { const Icon = s.icon; return (<Link key={s.key} to={s.href} className="flex flex-col items-center gap-1 rounded-xl border border-line bg-slate-50 p-3 text-center transition-colors hover:border-primary/40"><span className={`inline-flex size-10 items-center justify-center rounded-full ${s.tone}`}><Icon className="size-5" aria-hidden="true" /></span><span className="text-xs font-semibold text-ink">{s.label}</span></Link>) })}
-                </div>
-              </section>
+  const passwordRequirements = [
+    { label: 'Minimal 8 karakter', met: newPassword.length >= 8 },
+    { label: 'Huruf kecil', met: /[a-z]/.test(newPassword) },
+    { label: 'Huruf besar', met: /[A-Z]/.test(newPassword) },
+    { label: 'Angka', met: /\d/.test(newPassword) },
+  ];
 
-              <section aria-label="Pintasan dan keamanan akun" className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex flex-col gap-1"><h2 className="text-lg font-semibold text-ink">Pintasan & keamanan akun</h2><p className="text-xs text-muted">Akses cepat ke pesanan, notifikasi, pembaruan kata sandi, atau keluar dari sesi aktif.</p></div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <ShortcutLink to="/pelanggan/pesanan" icon={<ShoppingBag className="size-4" aria-hidden="true" />} title="Pesanan saya" desc="Riwayat & status" />
-                  <ShortcutLink onClick={openCustomerNotifications} icon={<Bell className="size-4" aria-hidden="true" />} title="Notifikasi" desc="Notifikasi in-app" />
-                  <ShortcutLink to="/pelanggan/profil/password" icon={<KeyRound className="size-4" aria-hidden="true" />} title="Ganti kata sandi" desc="Perbarui keamanan kata sandi" span />
-                  <ShortcutLink to="/keranjang" icon={<ShoppingCart className="size-4" aria-hidden="true" />} title="Keranjang" desc="Belanjaan tersimpan" />
-                </div>
-                <div className="flex items-center justify-end border-t border-line pt-3"><button type="button" onClick={() => setLogoutOpen(true)} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"><LogOut className="size-4" aria-hidden="true" /> Keluar dari akun</button></div>
-              </section>
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingPassword) return;
 
-              <section aria-labelledby="saved-addresses-heading" className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div className="flex flex-col gap-1"><h2 id="saved-addresses-heading" className="text-lg font-semibold text-ink">Alamat tersimpan</h2><p className="text-xs text-muted">Lengkapi alamat hingga kode pos agar titik lokasi tampil di Google Maps dan memudahkan checkout.</p></div><button type="button" onClick={() => setAddOpen((o) => !o)} className={`${secondaryBtn} shrink-0`}><Plus className="size-4" aria-hidden="true" /> Tambah alamat</button></div>
-                {addOpen && (
-                  <form onSubmit={addAddress} noValidate className="flex flex-col gap-3 rounded-xl border border-line bg-slate-50 p-4">
-                    <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary-soft/45 p-3">
-                      <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                      <p className="text-pretty text-xs text-slate-600">Isi alamat selengkap mungkin hingga kode pos agar titik lokasi tampil tepat di Google Maps.</p>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="new-addr-label" className="text-xs font-semibold text-ink">Label alamat</label>
-                        <input id="new-addr-label" type="text" value={newLabel} onChange={(e) => { setNewLabel(e.target.value); clearAddressError('label') }} placeholder="Contoh: Rumah Orang Tua" className={addressInputClass(Boolean(addressErrors.label))} />
-                        {addressErrors.label && <p className="text-xs text-red-600">{addressErrors.label}</p>}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="new-addr-postal" className="text-xs font-semibold text-ink">Kode pos</label>
-                        <input id="new-addr-postal" type="text" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={newPostalCode} onChange={(e) => { setNewPostalCode(e.target.value.replace(/\D/g, '').slice(0, 5)); clearAddressError('postalCode') }} placeholder="Contoh: 40123" className={`${addressInputClass(Boolean(addressErrors.postalCode))} tabular-nums`} />
-                        {addressErrors.postalCode && <p className="text-xs text-red-600">{addressErrors.postalCode}</p>}
-                      </div>
-                      <div className="flex flex-col gap-1 sm:col-span-2">
-                        <label htmlFor="new-addr-detail" className="text-xs font-semibold text-ink">Alamat lengkap (jalan, nomor rumah, RT/RW)</label>
-                        <input id="new-addr-detail" type="text" value={newDetail} onChange={(e) => { setNewDetail(e.target.value); clearAddressError('detail') }} placeholder="Contoh: Jl. Melati No. 14, RT 03/RW 05" className={addressInputClass(Boolean(addressErrors.detail))} />
-                        {addressErrors.detail && <p className="text-xs text-red-600">{addressErrors.detail}</p>}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="new-addr-kelurahan" className="text-xs font-semibold text-ink">Kelurahan/Desa</label>
-                        <input id="new-addr-kelurahan" type="text" value={newKelurahan} onChange={(e) => { setNewKelurahan(e.target.value); clearAddressError('kelurahan') }} placeholder="Contoh: Sukajadi" className={addressInputClass(Boolean(addressErrors.kelurahan))} />
-                        {addressErrors.kelurahan && <p className="text-xs text-red-600">{addressErrors.kelurahan}</p>}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="new-addr-kecamatan" className="text-xs font-semibold text-ink">Kecamatan</label>
-                        <input id="new-addr-kecamatan" type="text" value={newKecamatan} onChange={(e) => { setNewKecamatan(e.target.value); clearAddressError('kecamatan') }} placeholder="Contoh: Sukajadi" className={addressInputClass(Boolean(addressErrors.kecamatan))} />
-                        {addressErrors.kecamatan && <p className="text-xs text-red-600">{addressErrors.kecamatan}</p>}
-                      </div>
-                      <div className="flex flex-col gap-1 sm:col-span-2">
-                        <label htmlFor="new-addr-city" className="text-xs font-semibold text-ink">Kota/Kabupaten</label>
-                        <input id="new-addr-city" type="text" value={newCity} onChange={(e) => { setNewCity(e.target.value); clearAddressError('city') }} placeholder="Contoh: Kota Bandung" className={addressInputClass(Boolean(addressErrors.city))} />
-                        {addressErrors.city && <p className="text-xs text-red-600">{addressErrors.city}</p>}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
-                      <button type="button" onClick={() => { resetAddressForm(); setAddOpen(false) }} className={secondaryBtn}>Batal</button>
-                      <button type="submit" className={primaryBtn}><Check className="size-4" aria-hidden="true" /> Simpan alamat</button>
-                    </div>
-                  </form>
-                )}
-                <div className="flex flex-col gap-3">
-                  {addresses.length === 0 ? (<p className="rounded-xl border border-dashed border-line bg-slate-50 p-4 text-center text-xs text-muted">Belum ada alamat tersimpan. Tambah alamat untuk memudahkan checkout.</p>) : (addresses.map((a) => {
-                    const fullAddress = formatSavedAddress(a)
-                    return (
-                      <article key={a.id} className={`flex flex-col gap-3 rounded-xl border p-4 ${a.isDefault ? 'border-primary/30 bg-primary-soft/35' : 'border-line bg-slate-50'}`}>
-                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                          <div className="flex items-start gap-3">
-                            <span className={`inline-flex size-10 shrink-0 items-center justify-center rounded-lg ${a.isDefault ? 'bg-primary-soft text-primary' : 'bg-white text-slate-500'}`}><MapPin className="size-5" aria-hidden="true" /></span>
-                            <div className="flex flex-col gap-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-sm font-semibold text-ink">{a.label}</h3>
-                                {a.isDefault && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white">Utama</span>}
-                                {a.postalCode && <span className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">Kode pos {a.postalCode}</span>}
-                              </div>
-                              <p className="text-pretty text-xs text-slate-600">{fullAddress}</p>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">{!a.isDefault && <button type="button" onClick={() => setDefaultAddress(a.id)} className={secondaryBtn}>Jadikan utama</button>}<button type="button" onClick={() => removeAddress(a.id)} aria-label={`Hapus alamat ${a.label}`} className="inline-flex size-[44px] items-center justify-center rounded-lg border border-line bg-white text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"><Trash2 className="size-4" aria-hidden="true" /></button></div>
-                        </div>
-                        <div className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-                          <iframe title={`Peta alamat ${a.label}`} src={googleMapsEmbedUrl(fullAddress)} className="h-48 w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 text-xs text-muted"><MapPin className="size-3.5 text-primary" aria-hidden="true" /> Pratinjau Google Maps</span>
-                          <a href={googleMapsSearchUrl(fullAddress)} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><ExternalLink className="size-3.5" aria-hidden="true" /> Buka di Google Maps</a>
-                        </div>
-                      </article>
-                    )
-                  }))}
-                </div>
-              </section>
+    const nextErrors: { current?: string; next?: string; confirm?: string } = {};
+    if (!currentPassword) nextErrors.current = 'Kata sandi saat ini wajib diisi.';
+    if (!newPassword) nextErrors.next = 'Kata sandi baru wajib diisi.';
+    else if (newPassword.length < 8) nextErrors.next = 'Kata sandi baru minimal 8 karakter.';
+    else if (newPassword.length > 72) nextErrors.next = 'Kata sandi baru maksimal 72 karakter.';
+    else if (!passwordRequirements.every((requirement) => requirement.met))
+      nextErrors.next = 'Kata sandi belum memenuhi syarat di bawah.';
+    else if (newPassword === currentPassword)
+      nextErrors.next = 'Kata sandi baru harus berbeda dari kata sandi saat ini.';
+    if (!confirmPassword) nextErrors.confirm = 'Konfirmasi kata sandi wajib diisi.';
+    else if (confirmPassword !== newPassword)
+      nextErrors.confirm = 'Konfirmasi kata sandi tidak cocok.';
+    setPasswordErrors(nextErrors);
+    setPasswordError(null);
+    setPasswordSuccess(false);
+    if (Object.keys(nextErrors).length > 0) return;
 
-              <section aria-labelledby="profile-notes" className="flex flex-col gap-3 rounded-2xl border border-line bg-primary-soft p-6">
-                <h2 id="profile-notes" className="text-sm font-semibold text-ink">Catatan akun</h2>
-                <ul className="flex flex-col gap-2 text-xs text-slate-600">
-                  <li className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />Email read-only; role CUSTOMER; tidak bisa ubah role/status/toko.</li>
-                  <li className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />Keranjang lokal ratis_cart_v1 tidak dihapus saat logout.</li>
-                  <li className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />Pembayaran langsung ke toko; Ratis tidak memproses pembayaran.</li>
-                </ul>
-              </section>
-            </div>
-          </div>
-        </div>
-      </main>
+    setSavingPassword(true);
+    try {
+      await changeCustomerPassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordSuccess(true);
+    } catch (error) {
+      setPasswordError(
+        error instanceof Error ? error.message : 'Gagal mengganti kata sandi. Coba lagi.',
+      );
+    } finally {
+      setSavingPassword(false);
+    }
+  }
 
-      <CustomerFooter />
+  // ------------------------------------------------------------------
+  // Tab Alamat Pengiriman (PRD P13) — dipindah dari tampilan utama profil
+  // ------------------------------------------------------------------
+  const [addresses, setAddresses] = useState<SavedAddress[]>(() => readAddresses());
+  const [addressQuery, setAddressQuery] = useState('');
+  const [addAddressOpen, setAddAddressOpen] = useState(false);
+  const [editingAddress, setEditingAddress] = useState<SavedAddress | null>(null);
 
-      {logoutOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-sm animate-fade-in motion-reduce:animate-none"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logout-modal-title"
-          aria-describedby="logout-modal-desc"
-          onClick={() => setLogoutOpen(false)}
+  function persistAddresses(next: SavedAddress[]) {
+    saveAddresses(next);
+    setAddresses(next);
+  }
+
+  // Alamat tersimpan dimuat dari server (P13) supaya menempel ke akun dan
+  // sinkron antar perangkat; cache localStorage diperbarui oleh sinkronisasi.
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    syncAddressesFromServer()
+      .then((synced) => {
+        if (!cancelled) setAddresses(synced);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleSetDefaultAddress(id: string) {
+    try {
+      await setDefaultAddressOnServer(id);
+    } catch {
+      /* fallback lokal di bawah tetap jalan bila server menolak/gagal */
+    }
+    persistAddresses(addresses.map((address) => ({ ...address, isDefault: address.id === id })));
+  }
+
+  async function handleDeleteAddress(id: string) {
+    try {
+      await deleteAddressOnServer(id);
+    } catch {
+      /* alamat lokal lama mungkin belum ada di server; hapus lokal tetap jalan */
+    }
+    const remaining = addresses.filter((address) => address.id !== id);
+    const next = remaining.map((address, index) => ({
+      ...address,
+      isDefault: remaining.some((candidate) => candidate.isDefault)
+        ? address.isDefault
+        : index === 0,
+    }));
+    persistAddresses(next);
+  }
+
+
+  const filteredAddresses = addresses.filter((address) => {
+    const query = addressQuery.trim().toLowerCase();
+    if (!query) return true;
+    return [
+      address.label,
+      address.recipientName,
+      address.phone,
+      address.detail,
+      address.kelurahan,
+      address.kecamatan,
+      address.city,
+      address.postalCode,
+    ].some((value) => value?.toLowerCase().includes(query));
+  });
+
+  // ------------------------------------------------------------------
+  // Gaya bersama
+  // ------------------------------------------------------------------
+  const pillInputClass = (invalid?: string) =>
+    `h-12 w-full rounded-full border bg-white pr-12 pl-5 text-sm text-[#17231F] placeholder:text-[#9AA79D] focus:outline-none focus:ring-2 ${
+      invalid
+        ? 'border-red-300 focus:border-red-400 focus:ring-red-100'
+        : 'border-[#E3DCCB] focus:border-[#0F766E] focus:ring-[#0F766E]/25'
+    }`;
+  const pillLabelClass = 'mb-1.5 block text-[13px] font-bold text-[#17231F]';
+  const fieldErrorClass = 'mt-1.5 text-[13px] font-medium text-red-600';
+
+
+  const tabs: { id: ProfileTab; icon: typeof Settings; badge?: number }[] = [
+    { id: 'pengaturan', icon: Settings },
+    { id: 'pesanan', icon: Package, badge: orders.length || undefined },
+    { id: 'alamat', icon: MapPin, badge: addresses.length || undefined },
+  ];
+
+  const sidebarItems: {
+    tab?: ProfileTab;
+    label: string;
+    icon: typeof UserRound;
+    href?: string;
+  }[] = [
+    { tab: 'pengaturan', label: 'Profil Saya', icon: UserRound },
+    { tab: 'pesanan', label: 'Pesanan Saya', icon: Package },
+    { tab: 'alamat', label: 'Alamat Pengiriman', icon: MapPin },
+    { href: '/keranjang', label: 'Keranjang', icon: ShoppingBag },
+    { href: '/', label: 'Beranda', icon: Home },
+  ];
+
+  const passwordField = (
+    id: string,
+    labelText: string,
+    value: string,
+    onChange: (value: string) => void,
+    show: boolean,
+    onToggleShow: () => void,
+    error?: string,
+    autoComplete?: string,
+  ) => (
+    <div>
+      <label htmlFor={id} className={pillLabelClass}>
+        {labelText}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          type={show ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={Boolean(error)}
+          className={pillInputClass(error ? 'invalid' : undefined)}
+        />
+        <button
+          type="button"
+          onClick={onToggleShow}
+          aria-label={show ? `Sembunyikan ${labelText.toLowerCase()}` : `Tampilkan ${labelText.toLowerCase()}`}
+          className="absolute top-1/2 right-3 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[#68766E] transition hover:bg-[#F1E8D8] hover:text-[#17231F]"
         >
-          <div
-            className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/70 bg-white shadow-2xl shadow-ink/20 animate-modal-in motion-reduce:animate-none"
-            onClick={(e) => e.stopPropagation()}
+          {show ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+        </button>
+      </div>
+      {error ? <p className={fieldErrorClass}>{error}</p> : null}
+    </div>
+  );
+
+  return (
+    <CustomerShell>
+      <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-10">
+        <div className="grid items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+          {/* Sidebar profil (mengikuti referensi, isi disesuaikan Lapaku) */}
+          <aside
+            aria-label="Ringkasan akun"
+            className="rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] lg:sticky lg:top-28"
           >
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <svg className="absolute inset-0 size-full text-primary/10">
-                <defs>
-                  <pattern id="logout-dot-grid" width="18" height="18" patternUnits="userSpaceOnUse">
-                    <circle cx="2" cy="2" r="1.25" fill="currentColor" />
-                  </pattern>
-                </defs>
-                <rect width="100%" height="100%" fill="url(#logout-dot-grid)" />
-              </svg>
-              <span className="absolute -right-14 -top-16 size-48 rounded-full bg-rose-100/80 blur-2xl" />
-              <span className="absolute -left-16 top-1/3 size-40 rounded-full bg-primary-soft/70 blur-2xl" />
-              <span className="absolute -bottom-20 left-1/2 size-48 -translate-x-1/2 rounded-full bg-amber-100/50 blur-3xl" />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setLogoutOpen(false)}
-              aria-label="Tutup dialog keluar akun"
-              className="absolute right-3.5 top-3.5 z-20 inline-flex size-10 items-center justify-center rounded-full border border-line bg-white/80 text-slate-500 backdrop-blur transition-colors hover:bg-slate-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-
-            <div className="relative flex flex-col items-center gap-4 px-6 pb-6 pt-9 text-center sm:px-8">
-              <div className="relative mt-1">
-                <span aria-hidden="true" className="absolute -inset-7 rounded-full border border-rose-200/60" />
-                <span aria-hidden="true" className="absolute -inset-4 rounded-full border border-rose-200/80" />
-                <span className="relative inline-flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-lg shadow-rose-600/25">
-                  <LogOut className="size-7" aria-hidden="true" />
+            <div className="flex items-center gap-3">
+              {session ? (
+                <img
+                  src={avatarSrc}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    const img = event.currentTarget;
+                    if (img.src !== CUSTOMER_MANUAL_AVATAR_URL) img.src = CUSTOMER_MANUAL_AVATAR_URL;
+                  }}
+                  className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-[#E6DCCB]"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#F1E8D8] text-[#68766E]"
+                >
+                  <UserRound size={22} />
                 </span>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <h2 id="logout-modal-title" className="text-xl font-bold text-ink">Keluar dari akun?</h2>
-                <p id="logout-modal-desc" className="mx-auto max-w-xs text-pretty text-sm text-slate-600">Sesi Anda akan diakhiri. Anda dapat masuk kembali kapan saja dengan akun yang sama.</p>
-              </div>
-
-              <div className="flex w-full items-center gap-3 rounded-2xl border border-line bg-slate-50/90 p-3 text-left">
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary-hover text-sm font-bold text-white">{initials(displayName)}</span>
-                <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm font-semibold text-ink">{displayName}</span>
-                  <span className="truncate text-xs text-muted">{displayEmail || phone || 'Akun pelanggan'}</span>
-                </div>
-                <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 text-[11px] font-semibold text-green-800"><span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" /> Aktif</span>
-              </div>
-
-              <div className="flex w-full items-start gap-2.5 rounded-2xl border border-primary/15 bg-primary-soft/40 p-3 text-left">
-                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-primary"><ShoppingCart className="size-4" aria-hidden="true" /></span>
-                <p className="text-pretty text-xs leading-relaxed text-slate-600"><span className="font-semibold text-ink">Keranjang tetap aman.</span> Belanjaan lokal di perangkat ini tidak akan dihapus saat Anda keluar.</p>
-              </div>
-
-              <div className="flex w-full flex-col-reverse gap-2 sm:flex-row">
-                <button type="button" onClick={() => setLogoutOpen(false)} autoFocus className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Tetap di sini</button>
-                <button type="button" onClick={handleLogout} className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-rose-600/20 transition hover:from-rose-500 hover:to-red-500 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 active:scale-[0.98]"><LogOut className="size-4" aria-hidden="true" /> Ya, keluar</button>
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[#17231F]">{displayName}</p>
+                <p className="truncate text-[13px] text-[#68766E]">
+                  {displayEmail || 'Belum masuk'}
+                </p>
               </div>
             </div>
+
+            <div className="mt-4 grid grid-cols-2 divide-x divide-[#E6DCCB] rounded-xl bg-[#F5F0E4] py-3 text-center">
+              <button
+                type="button"
+                onClick={() => setActiveTab('pesanan')}
+                aria-label={`Lihat ${orders.length} pesanan saya`}
+                className="transition hover:opacity-70"
+              >
+                <span className="block text-base leading-tight font-extrabold text-[#17231F]">
+                  {orders.length}
+                </span>
+                <span className="block text-xs text-[#68766E]">Pesanan</span>
+              </button>
+              <Link
+                to="/keranjang"
+                aria-label={`Lihat keranjang, ${cartCount} item`}
+                className="transition hover:opacity-70"
+              >
+                <span className="block text-base leading-tight font-extrabold text-[#17231F]">
+                  {cartCount}
+                </span>
+                <span className="block text-xs text-[#68766E]">Keranjang</span>
+              </Link>
+            </div>
+
+            <nav aria-label="Menu profil" className="mt-4 border-t border-[#F3EFE6] pt-3">
+              <ul className="space-y-1">
+                {sidebarItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActiveTab = item.tab !== undefined && item.tab === activeTab;
+                  const className = `flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition ${
+                    isActiveTab
+                      ? 'bg-emerald-50 font-bold text-[#0F766E]'
+                      : 'font-semibold text-[#44554D] hover:bg-[#F5F0E4] hover:text-[#0B3B34]'
+                  }`;
+                  const content = (
+                    <>
+                      <Icon size={17} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.label}</span>
+                      {item.tab === 'pesanan' && orders.length > 0 ? (
+                        <span className="ml-auto rounded-full bg-[#0F766E] px-2 py-0.5 text-[11px] font-bold text-white">
+                          {orders.length}
+                        </span>
+                      ) : null}
+                      {item.tab === 'alamat' && addresses.length > 0 ? (
+                        <span className="ml-auto rounded-full bg-[#F1E8D8] px-2 py-0.5 text-[11px] font-bold text-[#0B3B34]">
+                          {addresses.length}
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                  return (
+                    <li key={item.label}>
+                      {item.href ? (
+                        <Link to={item.href} className={className}>
+                          {content}
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => item.tab && setActiveTab(item.tab)}
+                          aria-current={isActiveTab ? 'page' : undefined}
+                          className={className}
+                        >
+                          {content}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+
+            {session ? (
+              <div className="mt-3 border-t border-[#F3EFE6] pt-3">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#44554D] transition hover:bg-red-50 hover:text-red-600"
+                >
+                  <LogOut size={17} className="shrink-0" aria-hidden="true" />
+                  Keluar
+                </button>
+              </div>
+            ) : null}
+          </aside>
+
+          {/* Konten utama */}
+          <div className="min-w-0">
+            <h1 className="font-display text-3xl font-semibold text-[#17231F] md:text-4xl">
+              Profil Saya
+            </h1>
+            <p className="mt-1 text-sm text-[#68766E]">
+              Kelola data akun, pesanan, dan alamat pengirimanmu di satu tempat.
+            </p>
+
+            <div
+              role="tablist"
+              aria-label="Bagian profil"
+              className="mt-5 flex gap-6 overflow-x-auto border-b border-[#E6DCCB]"
+            >
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`tab-${tab.id}`}
+                    aria-selected={selected}
+                    aria-controls={`panel-${tab.id}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-3 text-sm whitespace-nowrap transition ${
+                      selected
+                        ? 'border-[#0F766E] font-bold text-[#17231F]'
+                        : 'border-transparent font-semibold text-[#68766E] hover:text-[#17231F]'
+                    }`}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {TAB_LABELS[tab.id]}
+                    {tab.badge !== undefined ? (
+                      <span className="rounded-full bg-[#F1E8D8] px-1.5 py-0.5 text-[11px] font-bold text-[#0B3B34]">
+                        {tab.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Panel: Pengaturan */}
+            {activeTab === 'pengaturan' ? (
+              <section
+                role="tabpanel"
+                id="panel-pengaturan"
+                aria-labelledby="tab-pengaturan"
+                className="pt-6"
+              >
+                {!session ? (
+                  <div className="rounded-2xl bg-white px-6 py-12 text-center ring-1 ring-[#E6DCCB]">
+                    <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#F1E8D8] text-[#68766E]">
+                      <UserRound size={26} aria-hidden="true" />
+                    </span>
+                    <h2 className="mt-4 text-lg font-bold text-[#17231F]">
+                      Masuk untuk mengelola profilmu
+                    </h2>
+                    <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[#68766E]">
+                      Ubah nama, nomor HP, dan kata sandi akunmu setelah masuk. Alamat pengiriman
+                      tetap bisa diatur dari tab Alamat Pengiriman.
+                    </p>
+                    <div className="mt-6 flex flex-wrap justify-center gap-3">
+                      <Link
+                        to="/masuk?next=%2Fprofil"
+                        className="inline-flex h-11 items-center rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
+                      >
+                        Masuk
+                      </Link>
+                      <Link
+                        to="/daftar"
+                        className="inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-bold text-[#0B3B34] ring-1 ring-[#0B3B34]/25 transition hover:bg-[#F1E8D8]"
+                      >
+                        Daftar Akun Pelanggan
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="text-lg font-bold text-[#17231F]">Ubah Informasi Pribadi</h2>
+
+                    <div className="mt-5 flex items-center gap-4">
+                      <div className="relative shrink-0">
+                        <img
+                          src={avatarSrc}
+                          alt={`Foto profil ${displayName}`}
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          onError={(event) => {
+                            const img = event.currentTarget;
+                            if (img.src !== CUSTOMER_MANUAL_AVATAR_URL)
+                              img.src = CUSTOMER_MANUAL_AVATAR_URL;
+                          }}
+                          className="h-20 w-20 rounded-full object-cover ring-1 ring-[#E6DCCB]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => avatarInputRef.current?.click()}
+                          disabled={uploadingAvatar}
+                          aria-label="Ganti foto profil"
+                          title="Ganti foto profil"
+                          className="absolute right-0 bottom-0 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#C05621] text-white shadow-sm ring-[2.5px] ring-white transition hover:bg-[#9C4218] disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {uploadingAvatar ? (
+                            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Plus size={15} strokeWidth={3} aria-hidden="true" />
+                          )}
+                        </button>
+                        <input
+                          ref={avatarInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          aria-label="Pilih foto profil baru (JPG, PNG, atau WebP, maksimal 5 MB)"
+                          className="hidden"
+                          onChange={handleAvatarFileSelected}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-[#17231F]">{displayName}</p>
+                        <p className="truncate text-sm text-[#68766E]">{displayEmail}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {profileData?.createdAt ? (
+                            <span className="inline-flex items-center gap-1 text-xs text-[#68766E]">
+                              <CalendarDays size={13} aria-hidden="true" /> Bergabung sejak{' '}
+                              {formatMemberDate(profileData.createdAt)}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    {avatarError ? (
+                      <p role="alert" className="mt-3 max-w-xl text-[13px] font-semibold text-red-600">
+                        {avatarError}
+                      </p>
+                    ) : null}
+                    {avatarSuccess ? (
+                      <p className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+                        <CheckCircle2 size={16} aria-hidden="true" /> Foto profil berhasil
+                        diperbarui.
+                      </p>
+                    ) : null}
+
+                    <form onSubmit={handleUpdateProfile} noValidate className="mt-6 max-w-xl">
+                      <div>
+                        <label htmlFor="profile-fullname" className={pillLabelClass}>
+                          Nama Lengkap
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="profile-fullname"
+                            type="text"
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(event) => {
+                              setFullName(event.target.value);
+                              setProfileErrors((prev) => ({ ...prev, name: undefined }));
+                              setProfileSuccess(false);
+                            }}
+                            placeholder="Nama lengkapmu"
+                            aria-invalid={Boolean(profileErrors.name)}
+                            className={pillInputClass(profileErrors.name ? 'invalid' : undefined)}
+                          />
+                          <Pencil
+                            size={16}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[#9AA79D]"
+                          />
+                        </div>
+                        {profileErrors.name ? (
+                          <p className={fieldErrorClass}>{profileErrors.name}</p>
+                        ) : null}
+                      </div>
+
+                      <div className="mt-4">
+                        <label htmlFor="profile-account-phone" className={pillLabelClass}>
+                          Nomor HP
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="profile-account-phone"
+                            type="tel"
+                            autoComplete="tel"
+                            value={phoneNumber}
+                            disabled={isGoogle}
+                            onChange={(event) => {
+                              setPhoneNumber(event.target.value);
+                              setProfileErrors((prev) => ({ ...prev, phone: undefined }));
+                              setProfileSuccess(false);
+                            }}
+                            placeholder="08xxxxxxxxxx"
+                            aria-invalid={Boolean(profileErrors.phone)}
+                            className={`${pillInputClass(profileErrors.phone ? 'invalid' : undefined)} disabled:bg-[#F5F0E4] disabled:text-[#68766E]`}
+                          />
+                          <Phone
+                            size={16}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[#9AA79D]"
+                          />
+                        </div>
+                        {profileErrors.phone ? (
+                          <p className={fieldErrorClass}>{profileErrors.phone}</p>
+                        ) : isGoogle ? (
+                          profileData?.phoneVerifiedAt ? (
+                            <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700">
+                              <CheckCircle2 size={15} aria-hidden="true" />
+                              Nomor HP terverifikasi. Ganti nomor lewat verifikasi OTP.
+                            </p>
+                          ) : (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-[#FFFBEB] px-3.5 py-2.5 ring-1 ring-amber-200">
+                              <p className="text-[13px] leading-relaxed text-amber-900">
+                                Akun Google: lengkapi verifikasi nomor HP (OTP) sebelum
+                                checkout, chat, dan menulis ulasan.
+                              </p>
+                              <Link
+                                to={`/pelanggan/profil/no-hp?next=${encodeURIComponent('/profil')}`}
+                                className="text-[13px] font-bold whitespace-nowrap text-[#0F766E] hover:underline"
+                              >
+                                Lengkapi nomor HP →
+                              </Link>
+                            </div>
+                          )
+                        ) : null}
+                      </div>
+
+                      <div className="mt-4">
+                        <label htmlFor="profile-email" className={pillLabelClass}>
+                          Email
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="profile-email"
+                            type="email"
+                            value={displayEmail}
+                            disabled
+                            readOnly
+                            aria-describedby="profile-email-note"
+                            className="h-12 w-full cursor-not-allowed rounded-full border border-[#E3DCCB] bg-[#F5F0E4] pr-12 pl-5 text-sm text-[#68766E]"
+                          />
+                          <Lock
+                            size={16}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[#9AA79D]"
+                          />
+                        </div>
+                        <p id="profile-email-note" className="mt-1.5 text-[13px] text-[#68766E]">
+                          Email tidak dapat diubah.
+                        </p>
+                      </div>
+
+                      {profileError ? (
+                        <p
+                          role="alert"
+                          className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 ring-1 ring-red-200"
+                        >
+                          {profileError}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-6 flex flex-wrap items-center gap-3">
+                        <button
+                          type="submit"
+                          disabled={savingProfile}
+                          className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
+                        >
+                          {savingProfile ? (
+                            <>
+                              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                              Menyimpan...
+                            </>
+                          ) : (
+                            'Perbarui Profil'
+                          )}
+                        </button>
+                        {profileSuccess ? (
+                          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+                            <CheckCircle2 size={16} aria-hidden="true" /> Profil berhasil
+                            diperbarui.
+                          </p>
+                        ) : null}
+                      </div>
+                    </form>
+
+                    <h2 className="mt-12 text-lg font-bold text-[#17231F]">Ganti Kata Sandi</h2>
+
+                    {isGoogle ? (
+                      <p className="mt-4 flex max-w-xl items-start gap-2.5 rounded-xl bg-[#FFFBEB] px-4 py-3.5 text-sm leading-relaxed text-amber-900 ring-1 ring-amber-200">
+                        <KeyRound size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        Akun ini masuk via Google dan tidak memiliki password lokal, jadi kata
+                        sandi tidak perlu diganti.
+                      </p>
+                    ) : (
+                      <form
+                        onSubmit={handleChangePassword}
+                        noValidate
+                        className="mt-5 max-w-xl space-y-4"
+                      >
+                        {passwordField(
+                          'profile-current-password',
+                          'Kata Sandi Saat Ini',
+                          currentPassword,
+                          (value) => {
+                            setCurrentPassword(value);
+                            setPasswordErrors((prev) => ({ ...prev, current: undefined }));
+                            setPasswordError(null);
+                            setPasswordSuccess(false);
+                          },
+                          showCurrentPassword,
+                          () => setShowCurrentPassword((current) => !current),
+                          passwordErrors.current ?? passwordError ?? undefined,
+                          'current-password',
+                        )}
+
+                        {passwordField(
+                          'profile-new-password',
+                          'Kata Sandi Baru',
+                          newPassword,
+                          (value) => {
+                            setNewPassword(value);
+                            setPasswordErrors((prev) => ({ ...prev, next: undefined }));
+                            setPasswordSuccess(false);
+                          },
+                          showNewPassword,
+                          () => setShowNewPassword((current) => !current),
+                          passwordErrors.next,
+                          'new-password',
+                        )}
+
+                        <div className="-mt-2">
+                          <p className="text-xs font-semibold text-[#68766E]">
+                            * Syarat kata sandi:
+                          </p>
+                          <ul className="mt-1.5 space-y-1">
+                            {passwordRequirements.map((requirement) => (
+                              <li
+                                key={requirement.label}
+                                className={`flex items-center gap-1.5 text-[13px] ${
+                                  requirement.met
+                                    ? 'font-semibold text-emerald-700'
+                                    : 'text-[#68766E]'
+                                }`}
+                              >
+                                {requirement.met ? (
+                                  <Check size={14} aria-hidden="true" />
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="inline-block h-1.5 w-1.5 rounded-full bg-current"
+                                  />
+                                )}
+                                {requirement.label}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        {passwordField(
+                          'profile-confirm-password',
+                          'Konfirmasi Kata Sandi Baru',
+                          confirmPassword,
+                          (value) => {
+                            setConfirmPassword(value);
+                            setPasswordErrors((prev) => ({ ...prev, confirm: undefined }));
+                            setPasswordSuccess(false);
+                          },
+                          showConfirmPassword,
+                          () => setShowConfirmPassword((current) => !current),
+                          passwordErrors.confirm,
+                          'new-password',
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <button
+                            type="submit"
+                            disabled={savingPassword}
+                            className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
+                          >
+                            {savingPassword ? (
+                              <>
+                                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                                Menyimpan...
+                              </>
+                            ) : (
+                              'Ganti Kata Sandi'
+                            )}
+                          </button>
+                          {passwordSuccess ? (
+                            <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+                              <CheckCircle2 size={16} aria-hidden="true" /> Kata sandi berhasil
+                              diubah.
+                            </p>
+                          ) : null}
+                        </div>
+                      </form>
+                    )}
+                  </>
+                )}
+              </section>
+            ) : null}
+
+            {/* Panel: Pesanan Saya */}
+            {activeTab === 'pesanan' ? (
+              <section
+                role="tabpanel"
+                id="panel-pesanan"
+                aria-labelledby="tab-pesanan"
+                className="pt-6"
+              >
+                <h2 className="text-lg font-bold text-[#17231F]">Pesanan Saya</h2>
+                <p className="mt-1 text-sm text-[#68766E]">
+                  Pesanan yang dibuat dari akunmu, termasuk status terbarunya dari toko. Klik
+                  kartu pesanan untuk melihat detailnya.
+                </p>
+
+                {ordersQuery.isLoading ? (
+                  <p className="mt-6 text-sm text-[#68766E]" role="status">
+                    Memuat pesanan…
+                  </p>
+                ) : ordersQuery.isError ? (
+                  <p className="mt-6 text-sm text-[#68766E]">
+                    Pesanan gagal dimuat. Pastikan backend berjalan, lalu{' '}
+                    <button
+                      type="button"
+                      onClick={() => void ordersQuery.refetch()}
+                      className="font-bold text-[#0F766E] hover:underline"
+                    >
+                      coba lagi
+                    </button>
+                  </p>
+                ) : orders.length === 0 ? (
+                  <div className="mt-5 flex flex-col items-center rounded-2xl bg-white px-6 py-14 text-center ring-1 ring-[#E6DCCB]">
+                    <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#F1E8D8] text-[#68766E]">
+                      <Package size={26} aria-hidden="true" />
+                    </span>
+                    <h3 className="mt-4 text-lg font-bold text-[#17231F]">Belum ada pesanan</h3>
+                    <p className="mt-1 max-w-sm text-sm leading-relaxed text-[#68766E]">
+                      Jelajahi toko UMKM dan pesan produk favoritmu — pesananmu akan muncul di
+                      sini.
+                    </p>
+                    <Link
+                      to="/"
+                      className="mt-6 inline-flex h-11 items-center rounded-full bg-[#0B3B34] px-6 text-sm font-bold text-white transition hover:bg-[#115E59]"
+                    >
+                      Mulai Belanja
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-3">
+                    {orders.map((order) => (
+                      <Link
+                        key={order.id}
+                        to={`/pelanggan/pesanan/${order.id}`}
+                        aria-label={`Lihat detail pesanan ${order.code}`}
+                        className="block rounded-2xl bg-white p-5 ring-1 ring-[#E6DCCB] transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(60,45,20,0.12)]"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-mono text-sm font-bold text-[#0B3B34]">{order.code}</p>
+                          <p className="text-xs text-[#68766E]">{formatOrderDate(order.createdAt)}</p>
+                          <span className="ml-auto rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                            {ORDER_STATUS_LABELS[order.status] ?? order.status}
+                          </span>
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            {ORDER_FULFILLMENT_LABELS[order.fulfillment] ?? order.fulfillment}
+                          </span>
+                        </div>
+                        <ul className="mt-3 divide-y divide-[#F3EFE6]">
+                          {order.items.map((item, index) => (
+                            <li
+                              key={`${item.id}-${index}`}
+                              className="flex items-baseline justify-between gap-3 py-2 text-sm"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate font-semibold text-[#17231F]">
+                                  {item.name}
+                                </span>
+                                <span className="block text-xs text-[#68766E]">
+                                  {order.shop?.name ?? ''} • {item.quantity} ×{' '}
+                                  {formatRupiah(item.unitPrice)}
+                                </span>
+                              </span>
+                              <span className="shrink-0 font-bold text-[#17231F]">
+                                {formatRupiah(item.subtotal)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {order.note ? (
+                          <p className="mt-2 text-[13px] text-[#68766E]">
+                            Catatan: <span className="font-medium text-[#44554D]">{order.note}</span>
+                          </p>
+                        ) : null}
+                        <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-dashed border-[#E6DCCB] pt-3">
+                          <span className="text-[13px] text-[#68766E]">{order.paymentMethod}</span>
+                          <span className="text-sm font-extrabold text-[#17231F]">
+                            Total {formatRupiah(order.total)}
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {/* Panel: Alamat Pengiriman */}
+            {activeTab === 'alamat' ? (
+              <section
+                role="tabpanel"
+                id="panel-alamat"
+                aria-labelledby="tab-alamat"
+                className="pt-6"
+              >
+                {nextPath === '/checkout' ? (
+                  <p className="mt-4 rounded-xl bg-[#FFFBEB] px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                    Lengkapi alamat pengiriman untuk melanjutkan ke checkout.
+                  </p>
+                ) : null}
+
+
+                <div className="mt-5 rounded-2xl bg-white p-4 ring-1 ring-[#E6DCCB] sm:p-5">
+                  <h2 className="text-lg font-bold text-[#17231F]">Alamat Pengiriman</h2>
+                  <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <label className="relative block sm:max-w-[520px] sm:flex-1">
+                    <span className="sr-only">Cari alamat pengiriman</span>
+                    <Search
+                      size={18}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-[#68766E]"
+                    />
+                    <input
+                      type="search"
+                      value={addressQuery}
+                      onChange={(event) => setAddressQuery(event.target.value)}
+                      placeholder="Tulis Nama Alamat / Kota / Kecamatan tujuan pengiriman"
+                      className="h-11 w-full rounded-[10px] border border-[#D8D2C2] bg-white pr-4 pl-11 text-sm text-[#17231F] placeholder:text-[#9AA79D] focus:border-[#C05621] focus:ring-2 focus:ring-[#C05621]/25 focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAddAddressOpen(true)}
+                    aria-haspopup="dialog"
+                    className="inline-flex h-11 items-center justify-center gap-1.5 rounded-[10px] bg-[#C05621] px-5 text-sm font-bold whitespace-nowrap text-white transition hover:bg-[#9C4218] sm:ml-auto"
+                  >
+                    <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+                    Tambah Alamat Baru
+                  </button>
+                </div>
+
+                {filteredAddresses.length > 0 ? (
+                  <div className="mt-4 space-y-3">
+                    {filteredAddresses.map((address) => {
+                      const region = [address.kelurahan, address.kecamatan, address.city]
+                        .map((part) => (part ?? '').trim())
+                        .filter(Boolean)
+                        .join(', ');
+                      const detailLine =
+                        [address.detail?.trim(), address.postalCode?.trim()]
+                          .filter(Boolean)
+                          .join(', ') || formatSavedAddress(address);
+                      return (
+                        <section
+                          key={address.id}
+                          aria-label={`Alamat ${address.label}`}
+                          className="relative overflow-hidden rounded-xl bg-[#FFF4E8] p-5 pl-6 ring-1 ring-[#C05621]/70"
+                        >
+                          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-[#C05621]" />
+                          <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-[#17231F]">
+                            {address.label?.trim() || 'Rumah'}
+                            {address.isDefault ? (
+                              <span className="rounded bg-white/80 px-1.5 py-0.5 text-[11px] font-semibold text-[#68766E] ring-1 ring-[#E6DCCB]">
+                                Utama
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-1.5 text-base font-bold text-[#17231F]">
+                            {address.recipientName?.trim() || displayName || 'Penerima'}
+                          </p>
+                          {address.phone?.trim() ? (
+                            <p className="mt-0.5 text-sm text-[#44554D]">{address.phone.trim()}</p>
+                          ) : null}
+                          <p className="mt-0.5 text-sm text-[#44554D]">{detailLine}</p>
+                          {region ? (
+                            <p className="mt-3 flex items-center gap-1.5 text-sm font-bold text-[#C05621]">
+                              <MapPin size={16} className="shrink-0" aria-hidden="true" />
+                              {region}
+                            </p>
+                          ) : null}
+                          {address.isDefault ? (
+                            <>
+                              <Check
+                                size={22}
+                                strokeWidth={2.5}
+                                aria-hidden="true"
+                                className="absolute top-1/2 right-5 -translate-y-1/2 text-[#C05621]"
+                              />
+                              <span className="sr-only">(alamat utama)</span>
+                            </>
+                          ) : null}
+                          <div className="mt-4 flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setEditingAddress(address)}
+                              aria-label={`Ubah alamat ${address.label}`}
+                              className="text-sm font-bold text-[#C05621] transition hover:underline"
+                            >
+                              Ubah Alamat
+                            </button>
+                            {!address.isDefault ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSetDefaultAddress(address.id)}
+                                className="text-[13px] font-bold text-[#9C4218] transition hover:underline"
+                              >
+                                Jadikan Utama
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAddress(address.id)}
+                              aria-label={`Hapus alamat ${address.label}`}
+                              className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-full text-[#9C4218]/70 transition hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                </div>
+
+              </section>
+            ) : null}
           </div>
         </div>
-      )}
-    </div>
-  )
-}
-
-function ShortcutLink({ to, onClick, icon, title, desc, span = false }: { to?: string; onClick?: () => void; icon: React.ReactNode; title: string; desc: string; span?: boolean }) {
-  const className = `flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-slate-50 p-3 text-left transition-colors hover:bg-primary-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${span ? 'sm:col-span-2' : ''}`
-  const content = (
-    <>
-      <div className="flex items-center gap-3"><span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-primary">{icon}</span><div className="flex flex-col"><span className="text-sm font-semibold text-ink">{title}</span><span className="text-xs text-slate-600">{desc}</span></div></div>
-      <ChevronRight className="size-4 text-slate-500" aria-hidden="true" />
-    </>
-  )
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className={className}>
-        {content}
-      </button>
-    )
-  }
-  return (
-    <Link to={to ?? '/'} className={className}>
-      {content}
-    </Link>
-  )
-}
-
-const primaryBtn = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60'
-const secondaryBtn = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
-
-function addressInputClass(hasError: boolean) {
-  return `min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm text-ink transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 ${hasError ? 'border-red-400' : 'border-line bg-white focus:border-primary'}`
+      </div>
+      {addAddressOpen || editingAddress ? (
+        <AddAddressModal
+          editingAddress={editingAddress}
+          onClose={() => {
+            setAddAddressOpen(false);
+            setEditingAddress(null);
+          }}
+          onSaved={() => {
+            void syncAddressesFromServer().then((synced) => setAddresses(synced));
+            if (nextPath === '/checkout') navigate('/checkout');
+          }}
+        />
+      ) : null}
+    </CustomerShell>
+  );
 }

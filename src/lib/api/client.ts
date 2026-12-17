@@ -1,8 +1,8 @@
 import axios, { AxiosError } from 'axios';
 import { clearAdminSession, getAdminToken } from '../auth';
+import { clearCustomerSession, getCustomerToken } from '../customer-auth';
 import { clearOwnerSession, getOwnerToken } from '../owner-auth';
 import { clearStaffSession, getStaffToken } from '../staff-auth';
-import { clearCustomerSession, getCustomerToken } from '../customer-auth';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
@@ -20,8 +20,20 @@ api.interceptors.request.use((config) => {
   if (path.startsWith('/admin')) token = adminToken;
   else if (path.startsWith('/staff')) token = staffToken;
   else if (path.startsWith('/owner') || path.startsWith('/pemilikUMKM')) token = ownerToken;
-  else if (path.startsWith('/pelanggan')) token = customerToken;
-  else token = adminToken || ownerToken || staffToken || customerToken;
+  else if (
+    path.startsWith('/pelanggan') ||
+    path.startsWith('/masuk') ||
+    path.startsWith('/daftar') ||
+    path === '/' ||
+    path.startsWith('/toko') ||
+    path.startsWith('/keranjang') ||
+    path.startsWith('/pencarian') ||
+    path.startsWith('/kategori') ||
+    path.startsWith('/profil') ||
+    path.startsWith('/checkout')
+  ) {
+    token = customerToken;
+  } else token = adminToken || ownerToken || staffToken || customerToken;
 
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
@@ -39,7 +51,8 @@ api.interceptors.response.use(
     if (status === 401) {
       const path = window.location.pathname;
       const url = error.config?.url ?? '';
-      const isLoginRequest = url.includes('/auth/login');
+      const isLoginRequest =
+        url.includes('/auth/login') || url.includes('/auth/customer/');
       if (!isLoginRequest) {
         if (path.startsWith('/admin')) {
           clearAdminSession();
@@ -47,10 +60,12 @@ api.interceptors.response.use(
         } else if (path.startsWith('/staff')) {
           clearStaffSession();
           if (path !== '/staff/login') window.location.assign('/staff/login');
-        } else if (path.startsWith('/pelanggan')) {
+        } else if (path.startsWith('/pelanggan') || path.startsWith('/profil')) {
           clearCustomerSession();
-          if (path !== '/masuk' && path !== '/') window.location.assign(`/masuk?next=${encodeURIComponent(path)}`);
-        } else {
+          window.location.assign(`/masuk?next=${encodeURIComponent(path)}`);
+        } else if (path === '/' || path.startsWith('/toko') || path.startsWith('/keranjang') || path.startsWith('/kategori') || path.startsWith('/masuk') || path.startsWith('/daftar')) {
+          // Halaman publik/auth pelanggan: jangan redirect paksa (401 login/register ditangani halaman).
+        } else if (path.startsWith('/owner') || path.startsWith('/pemilikUMKM')) {
           clearOwnerSession();
           if (path !== '/pemilikUMKM-login') window.location.assign('/pemilikUMKM-login');
         }

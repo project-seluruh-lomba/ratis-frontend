@@ -1,8 +1,12 @@
 import { api } from './client';
 import type {
-  AdminLogEntry, AdminOrderDetail, Category, ChatMessage, CustomerChatConversation, CustomerChatMessages,
-  DashboardData, LoginResponse, ManagedUser, OwnerChatConversation, OwnerChatMessages,
-  Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, PublicShop, PublicShopDetail, ShopDetail, ShopListItem, ShopStatus,
+  AdminLogEntry, AdminOrderDetail, Category, ChatMessage,
+  ChatProduct, CreatedCustomerOrder, CustomerChatConversation, CustomerChatMessages, CustomerFollowResult, CustomerFollowingShop, CustomerNotification, CustomerOrder, CustomerOrderDetail,
+  CustomerAddressPayload,
+  CloudinarySign, CreateReviewPayload,
+  CustomerNotificationsResponse, CustomerReorderResult,
+  DashboardData, LoginResponse, ManagedUser, OwnerChatConversation, OwnerChatMessages, ProductReviewsResponse, SavedAddressApi,
+  Paginated, PaginatedLogs, PaginatedOrders, PaginatedUsers, PublicCategory, PublicProduct, PublicShop, PublicShopDetail, ShopDetail, ShopListItem, ShopStatus,
   StaffCategory, StaffDashboardData, StaffNotificationsResponse, StaffOrderDetail, StaffOrdersResponse,
   StaffProductsResponse, StaffProfileResponse, StaffShop, StaffStockMovementsResponse,
 } from './types';
@@ -11,18 +15,7 @@ export const authApi = {
   login: (body: { email: string; password: string }) => api.post<LoginResponse>('/auth/login', body).then((r) => r.data),
   ownerLogin: (body: { email: string; password: string }) => api.post<any>('/auth/login', body).then((r) => r.data),
   register: (body: any) => api.post<any>('/auth/register-owner', body).then((r) => r.data),
-  registerCustomer: (body: { name: string; email: string; phone: string; password: string; confirmPassword: string }) =>
-    api.post<any>('/auth/register-customer', body).then((r) => r.data),
-  forgotPassword: (body: { email: string }) => api.post<any>('/auth/forgot-password', body).then((r) => r.data),
-  googleLogin: (body: { idToken: string }) => api.post<any>('/auth/google', body).then((r) => r.data),
   me: () => api.get<any>('/auth/me').then((r) => r.data),
-  updateMe: (body: { name?: string; phone?: string }) => api.patch<any>('/auth/me', body).then((r) => r.data),
-};
-
-export const publicShopsApi = {
-  list: (params: { q?: string; page?: number; limit?: number }) =>
-    api.get<Paginated<PublicShop>>('/public/shops', { params }).then((r) => r.data),
-  detail: (slug: string) => api.get<PublicShopDetail>(`/public/shops/${slug}`).then((r) => r.data),
 };
 
 export const shopsApi = {
@@ -44,29 +37,6 @@ export const categoriesApi = {
 
 export const dashboardApi = {
   get: (range: 7 | 30) => api.get<DashboardData>('/admin/dashboard', { params: { range } }).then((r) => r.data),
-};
-
-export const customerChatApi = {
-  conversations: () =>
-    api.get<CustomerChatConversation[]>('/customer/chat/conversations').then((r) => r.data),
-  start: (shopSlug: string) =>
-    api.post<CustomerChatConversation>(`/customer/chat/shops/${shopSlug}/conversation`).then((r) => r.data),
-  messages: (conversationId: string) =>
-    api.get<CustomerChatMessages>(`/customer/chat/conversations/${conversationId}/messages`).then((r) => r.data),
-  send: (conversationId: string, body: string) =>
-    api.post<ChatMessage>(`/customer/chat/conversations/${conversationId}/messages`, { body }).then((r) => r.data),
-};
-
-export const customerOrdersApi = {
-  create: (body: {
-    shopSlug: string
-    items: Array<{ productId: string; quantity: number }>
-    fulfillment?: 'ambil' | 'antar'
-    address?: string
-    note?: string
-    paymentMethod?: string
-  }) => api.post<any>('/orders', body).then((r) => r.data),
-  getMine: (id: string) => api.get<any>(`/orders/me/${id}`).then((r) => r.data),
 };
 
 export const ordersApi = {
@@ -102,6 +72,7 @@ export const ownerApi = {
   createManualOrder: (body: any) => api.post<any>('/owner/orders/manual', body).then((r) => r.data),
   createPosOrder: (body: any) => api.post<any>('/owner/pos/orders', body).then((r) => r.data),
   updateOrderStatus: (id: string, body: any) => api.patch<any>(`/owner/orders/${id}/status`, body).then((r) => r.data),
+  markOrderPaid: (id: string) => api.patch<any>(`/owner/orders/${id}/mark-paid`).then((r) => r.data),
 
   finance: (params?: any) => api.get<any>('/owner/finance', { params }).then((r) => r.data),
   createFinance: (body: any) => api.post<any>('/owner/finance', body).then((r) => r.data),
@@ -125,6 +96,140 @@ export const ownerApi = {
     api.post<ChatMessage>(`/owner/chat/conversations/${conversationId}/messages`, { body }).then((r) => r.data),
 };
 
+export const customerChatApi = {
+  conversations: () =>
+    api.get<CustomerChatConversation[]>('/customer/chat/conversations').then((r) => r.data),
+  startConversation: (shopSlug: string) =>
+    api
+      .post<CustomerChatConversation>(`/customer/chat/shops/${encodeURIComponent(shopSlug)}/conversation`)
+      .then((r) => r.data),
+  messages: (conversationId: string) =>
+    api
+      .get<CustomerChatMessages>(`/customer/chat/conversations/${conversationId}/messages`)
+      .then((r) => r.data),
+  sendMessage: (conversationId: string, body: string, product?: ChatProduct) =>
+    api
+      .post<ChatMessage>(`/customer/chat/conversations/${conversationId}/messages`, {
+        body,
+        ...(product ? { product } : {}),
+      })
+      .then((r) => r.data),
+};
+
+export const customerNotificationsApi = {
+  list: (params?: { unreadOnly?: boolean; page?: number; limit?: number }) =>
+    api
+      .get<CustomerNotificationsResponse>('/notifications', {
+        params: {
+          ...(params?.unreadOnly ? { unreadOnly: 'true' } : {}),
+          ...(params?.page ? { page: params.page } : {}),
+          ...(params?.limit ? { limit: params.limit } : {}),
+        },
+      })
+      .then((r) => r.data),
+  markRead: (id: string) =>
+    api.patch<CustomerNotification>(`/notifications/${id}/read`).then((r) => r.data),
+  markAllRead: () =>
+    api.patch<{ updated: number }>('/notifications/read-all').then((r) => r.data),
+};
+
+/** Storefront publik customer (tanpa token): toko aktif, produk, kategori global. */
+export const publicStorefrontApi = {
+  shops: (params?: { q?: string; page?: number; limit?: number }) =>
+    api.get<Paginated<PublicShop>>('/public/shops', { params }).then((r) => r.data),
+  shop: (slug: string) =>
+    api.get<PublicShopDetail>(`/public/shops/${encodeURIComponent(slug)}`).then((r) => r.data),
+  shopProduct: (slug: string, productId: string) =>
+    api
+      .get<PublicProduct>(`/public/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`)
+      .then((r) => r.data),
+  products: (params?: { q?: string; category?: string; page?: number; limit?: number }) =>
+    api.get<Paginated<PublicProduct>>('/public/products', { params }).then((r) => r.data),
+  categories: () => api.get<PublicCategory[]>('/public/categories').then((r) => r.data),
+};
+
+/** Pesanan customer: checkout membuat satu pesanan per toko lewat `POST /orders`. */
+export const customerOrdersApi = {
+  create: (body: {
+    shopSlug: string;
+    items: Array<{ productId: string; quantity: number }>;
+    fulfillment?: 'ambil' | 'antar';
+    address?: string;
+    note?: string;
+    paymentMethod?: 'Tunai' | 'Transfer Bank' | 'Online';
+  }) => api.post<CreatedCustomerOrder>('/orders', body).then((r) => r.data),
+  /** Daftar pesanan saya (`GET /orders/me`) — respons paginasi {data, meta}. */
+  listMine: (params?: { status?: string; q?: string; page?: number; limit?: number }) =>
+    api.get<Paginated<CustomerOrder>>('/orders/me', { params }).then((r) => r.data),
+  /** Detail satu pesanan saya (`GET /orders/me/:id`) termasuk riwayat status. */
+  getMine: (id: string) =>
+    api.get<CustomerOrderDetail>(`/orders/me/${encodeURIComponent(id)}`).then((r) => r.data),
+  /** Batalkan pesanan sendiri yang masih `pending` (P9). */
+  cancelMine: (id: string, cancelReason?: string) =>
+    api
+      .patch<CustomerOrder>(`/orders/me/${encodeURIComponent(id)}/cancel`, {
+        ...(cancelReason?.trim() ? { cancelReason: cancelReason.trim() } : {}),
+      })
+      .then((r) => r.data),
+  /** Konfirmasi pesanan antar sudah diterima pelanggan (P8). */
+  confirmReceivedMine: (id: string) =>
+    api
+      .patch<CustomerOrder>(`/orders/me/${encodeURIComponent(id)}/confirm-received`)
+      .then((r) => r.data),
+  /** Pesan ulang (P14): item pesanan lama yang masih tersedia dari server + yang dilewati. */
+  reorderMine: (id: string) =>
+    api
+      .post<CustomerReorderResult>(`/orders/me/${encodeURIComponent(id)}/reorder`)
+      .then((r) => r.data),
+};
+
+/** Ulasan produk asli (P18): daftar publik, tulis dari pesanan selesai, lapor, sign foto. */
+export const reviewsApi = {
+  listForProduct: (shopSlug: string, productId: string) =>
+    api
+      .get<ProductReviewsResponse>(
+        `/public/shops/${encodeURIComponent(shopSlug)}/products/${encodeURIComponent(productId)}/reviews`,
+      )
+      .then((r) => r.data),
+  create: (body: CreateReviewPayload) =>
+    api.post('/reviews', body).then((r) => r.data),
+  report: (reviewId: string, reason?: string) =>
+    api
+      .post<{ id: string; reported: boolean; alreadyReported: boolean }>(
+        `/reviews/${encodeURIComponent(reviewId)}/report`,
+        reason?.trim() ? { reason: reason.trim() } : {},
+      )
+      .then((r) => r.data),
+  signUpload: () =>
+    api.post<CloudinarySign>('/reviews/media/sign').then((r) => r.data),
+};
+
+/** Alamat tersimpan pelanggan (P13, wajib login CUSTOMER): `GET|POST|PATCH|DELETE /auth/me/addresses…` */
+export const customerAddressesApi = {
+  /** Daftar alamat saya — server mengembalikan alamat utama lebih dulu. */
+  list: () => api.get<SavedAddressApi[]>('/auth/me/addresses').then((r) => r.data),
+  create: (body: CustomerAddressPayload) =>
+    api.post<SavedAddressApi>('/auth/me/addresses', body).then((r) => r.data),
+  update: (id: string, body: Partial<CustomerAddressPayload>) =>
+    api.patch<SavedAddressApi>(`/auth/me/addresses/${encodeURIComponent(id)}`, body).then((r) => r.data),
+  remove: (id: string) =>
+    api.delete<{ id: string; deleted: boolean }>(`/auth/me/addresses/${encodeURIComponent(id)}`).then((r) => r.data),
+};
+
+/** Toko yang diikuti pelanggan (wajib login CUSTOMER): `GET|POST|DELETE /orders/me/following…` */
+export const customerFollowingApi = {
+  list: () =>
+    api.get<CustomerFollowingShop[]>('/orders/me/following').then((r) => r.data),
+  follow: (shopSlug: string) =>
+    api
+      .post<CustomerFollowResult>(`/orders/me/following/${encodeURIComponent(shopSlug)}`)
+      .then((r) => r.data),
+  unfollow: (shopSlug: string) =>
+    api
+      .delete<CustomerFollowResult>(`/orders/me/following/${encodeURIComponent(shopSlug)}`)
+      .then((r) => r.data),
+};
+
 export const staffApi = {
   dashboard: () => api.get<StaffDashboardData>('/staff/dashboard').then((r) => r.data),
   shop: () => api.get<StaffShop>('/staff/shop').then((r) => r.data),
@@ -139,6 +244,8 @@ export const staffApi = {
   order: (id: string) => api.get<StaffOrderDetail>(`/staff/orders/${id}`).then((r) => r.data),
   updateOrderStatus: (id: string, body: { status: string; reason?: string }) =>
     api.patch<StaffOrderDetail>(`/staff/orders/${id}/status`, body).then((r) => r.data),
+  markOrderPaid: (id: string) =>
+    api.patch<StaffOrderDetail>(`/staff/orders/${id}/mark-paid`).then((r) => r.data),
   notifications: (params?: any) =>
     api.get<StaffNotificationsResponse>('/staff/notifications', { params }).then((r) => r.data),
   markNotificationRead: (id: string) => api.patch(`/staff/notifications/${id}/read`).then((r) => r.data),

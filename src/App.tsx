@@ -42,34 +42,40 @@ import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
 import StaffProductsPage from './pages/staff/StaffProductsPage'
 import StaffProductDetailPage from './pages/staff/StaffProductDetailPage'
 import StaffProfilePage from './pages/staff/StaffProfilePage'
+import CustomerHomePage from './pages/customer/CustomerHomePage'
 import CustomerLoginPage from './pages/customer/CustomerLoginPage'
 import CustomerRegisterPage from './pages/customer/CustomerRegisterPage'
-import CustomerForgotPasswordPage from './pages/customer/CustomerForgotPasswordPage'
-import CustomerHomePage from './pages/customer/CustomerHomePage'
-import CustomerStorePage from './pages/customer/CustomerStorePage'
 import CustomerProductDetailPage from './pages/customer/CustomerProductDetailPage'
-import CustomerChatPage from './pages/customer/CustomerChatPage'
+import CustomerCategoryPage from './pages/customer/CustomerCategoryPage'
 import CustomerCartPage from './pages/customer/CustomerCartPage'
 import CustomerCheckoutPage from './pages/customer/CustomerCheckoutPage'
-import CustomerOrderConfirmationPage from './pages/customer/CustomerOrderConfirmationPage'
 import CustomerProfilePage from './pages/customer/CustomerProfilePage'
-import CustomerProfileEditPage from './pages/customer/CustomerProfileEditPage'
+import CustomerChatPage from './pages/customer/CustomerChatPage'
+import CustomerShopPage from './pages/customer/CustomerShopPage'
+import CustomerSearchPage from './pages/customer/CustomerSearchPage'
+import CustomerOrderDetailPage from './pages/customer/CustomerOrderDetailPage'
+import CustomerPhoneVerifyPage from './pages/customer/CustomerPhoneVerifyPage'
 
 export default function App() {
   return (
     <Routes>
+      {/* Pelanggan — fondasi UI baru (Warm Marketplace). Halaman lain menyusul per PRD 9.x */}
       <Route path="/" element={<CustomerHomePage />} />
       <Route path="/masuk" element={<CustomerLoginPage />} />
       <Route path="/daftar" element={<CustomerRegisterPage />} />
-      <Route path="/lupa-password" element={<CustomerForgotPasswordPage />} />
-      <Route path="/toko/:slug" element={<CustomerStorePage />} />
       <Route path="/toko/:slug/produk/:id" element={<CustomerProductDetailPage />} />
-      <Route path="/pelanggan/chat" element={<CustomerChatPage />} />
+      <Route path="/toko/:slug" element={<CustomerShopPage />} />
+      <Route path="/pencarian" element={<CustomerSearchPage />} />
+      <Route path="/kategori/:slug" element={<CustomerCategoryPage />} />
       <Route path="/keranjang" element={<CustomerCartPage />} />
-      <Route path="/pelanggan/checkout/:shopSlug" element={<CustomerCheckoutPage />} />
-      <Route path="/pelanggan/pesanan/:id/konfirmasi" element={<CustomerOrderConfirmationPage />} />
-      <Route path="/pelanggan/profil" element={<CustomerProfilePage />} />
-      <Route path="/pelanggan/profil/ubah" element={<CustomerProfileEditPage />} />
+      <Route path="/checkout" element={<CustomerCheckoutPage />} />
+      <Route path="/profil" element={<CustomerProfilePage />} />
+      <Route path="/pelanggan/chat" element={<CustomerChatPage />} />
+      <Route path="/pelanggan/chat/:shopSlug" element={<CustomerChatPage />} />
+      <Route path="/pelanggan/pesanan/:id" element={<CustomerOrderDetailPage />} />
+      <Route path="/pelanggan/profil/no-hp" element={<CustomerPhoneVerifyPage />} />
+      <Route path="/pelanggan/notifikasi" element={<Navigate to="/" replace />} />
+
       <Route path="/staff/login" element={<StaffLoginPage />} />
       <Route path="/pemilikUMKM-login" element={<OwnerLoginPage />} />
       <Route path="/owner/login" element={<Navigate to="/pemilikUMKM-login" replace />} />

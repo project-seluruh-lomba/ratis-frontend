@@ -78,15 +78,11 @@ const paymentLabels: Record<PaymentMethod, string> = {
 }
 
 const productTiles: Record<string, { bg: string; text: string }> = {
-  'Kue Basah & Tradisional': {
+  Makanan: {
     bg: 'from-[#f7e8d1] via-[#efd5b1] to-[#dfbb8c]',
     text: 'text-[#8a5526]',
   },
-  'Pastry & Roti': {
-    bg: 'from-[#fde8e2] via-[#f8d2c6] to-[#edb09e]',
-    text: 'text-[#934435]',
-  },
-  'Hampers & Paket': {
+  Kerajinan: {
     bg: 'from-[#eaecfd] via-[#d9ddf8] to-[#c1c8f0]',
     text: 'text-[#4b4a9c]',
   },
@@ -391,7 +387,7 @@ export default function OwnerPosPage() {
         address: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
         note: [orderTypeLabels[orderType], customerNote.trim(), orderType === 'delivery' && deliveryAddress.trim() ? `Alamat: ${deliveryAddress.trim()}` : ''].filter(Boolean).join(' ? ') || undefined,
         paymentMethod: paymentLabels[paymentMethod],
-        paymentStatus: 'lunas',
+        paymentStatus: 'dibayar',
         items: cartLines.map((line) => ({ productId: line.product.id, qty: line.qty })),
       })
       const saved = res?.data ?? res
@@ -400,7 +396,7 @@ export default function OwnerPosPage() {
         customerName: customerName.trim() || 'Pelanggan Umum', customerPhone: customerPhone.trim() || '-',
         fulfillment: orderType === 'delivery' ? 'dikirim' : 'ambil', address: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
         items: cartLines.map((line) => ({ name: line.product.name, qty: line.qty, unitPrice: line.product.price, note: line.product.detail })),
-        total, paymentMethod: paymentLabels[paymentMethod], paymentStatus: 'lunas', status: 'selesai', isNew: false,
+        total, paymentMethod: paymentLabels[paymentMethod], paymentStatus: 'dibayar', status: 'selesai', isNew: false,
       }
       setLastOrder(order); setCart([]); setPromoActive(false); setCashReceived(''); setCustomerName(''); setCustomerPhone(''); setCustomerNote(''); setDeliveryAddress('')
       setReferenceCode(buildPosReference(new Date()))

@@ -86,7 +86,7 @@ const PRODUCT_SEEDS: {
   {
     id: 'lapis-legit-prune',
     name: 'Lapis Legit Prune Wisman',
-    category: 'Kue Basah',
+    category: 'Makanan',
     unit: 'Loyang',
     sold: 46,
     visual: 'lapis',
@@ -96,7 +96,7 @@ const PRODUCT_SEEDS: {
   {
     id: 'pastel-tutup-jumbo',
     name: 'Pastel Tutup Panggang Jumbo',
-    category: 'Pastry & Roti',
+    category: 'Makanan',
     unit: 'Porsi',
     sold: 32,
     visual: 'pastel',
@@ -105,7 +105,7 @@ const PRODUCT_SEEDS: {
   {
     id: 'risol-rogout-crispy',
     name: 'Risol Rogout Ayam Crispy',
-    category: 'Kue Basah',
+    category: 'Makanan',
     unit: 'Box',
     sold: 28,
     visual: 'risol',
@@ -123,7 +123,7 @@ const PRODUCT_SEEDS: {
   {
     id: 'bolu-gulung-keju',
     name: 'Bolu Gulung Keju Spesial',
-    category: 'Kue Basah',
+    category: 'Makanan',
     unit: 'Roll',
     sold: 8,
     visual: 'bolu',

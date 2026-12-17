@@ -157,7 +157,7 @@ export default function StaffProfilePage() {
           <button
             type="button"
             onClick={() => void loadProfile()}
-            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#093d39]"
+            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#115E59]"
           >
             <RefreshCw className="size-4" />
             Coba Lagi
@@ -282,8 +282,8 @@ export default function StaffProfilePage() {
               </div>
             )}
 
-            <div className="mt-4 flex gap-2.5 rounded-xl bg-[#eef1fb] p-3.5 text-[10.5px] leading-relaxed text-slate-600">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#5b6bbf]" />
+            <div className="mt-4 flex gap-2.5 rounded-xl bg-[#F5F0E4] p-3.5 text-[10.5px] leading-relaxed text-slate-600">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#0B3B34]" />
               Perubahan nama, email, dan reset kata sandi dilakukan oleh pemilik toko. Hubungi
               pemilik jika data akun perlu diperbarui.
             </div>
@@ -291,7 +291,7 @@ export default function StaffProfilePage() {
 
           <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e6f7f4] text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#DCE8DC] text-primary">
                 <KeyRound className="size-4" />
               </span>
               <div>
@@ -431,7 +431,7 @@ export default function StaffProfilePage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:opacity-70"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   {saving ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
                   {saving ? 'Menyimpan...' : 'Simpan Kata Sandi'}

@@ -131,7 +131,7 @@ export default function StaffConfirmProcessOrderModal({
 
         <div className="p-5 sm:p-7">
           <div className="flex items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#e6f7f4] text-primary">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#DCE8DC] text-primary">
               <Coffee className="size-5" />
             </span>
             <div className="min-w-0 flex-1">
@@ -159,7 +159,7 @@ export default function StaffConfirmProcessOrderModal({
             </button>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-[#eef1fb] px-4 py-3.5">
+          <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-[#F5F0E4] px-4 py-3.5">
             <User className="size-4 shrink-0 text-slate-500" />
             <p className="text-[11.5px] font-bold text-ink">{order.customer}</p>
             <span className="text-[10px] text-slate-400">•</span>

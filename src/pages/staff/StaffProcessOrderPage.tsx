@@ -33,6 +33,7 @@ import type {
   StaffOrderHistory,
 } from '../../lib/api/types'
 import { getStaffCode, getStaffSession } from '../../lib/staff-auth'
+import { downloadOrderReceipt } from '../../lib/staff-receipt'
 
 type ToastState = {
   message: string
@@ -496,7 +497,7 @@ export default function StaffProcessOrderPage() {
           </p>
           <Link
             to="/staff/pesanan"
-            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#093d39]"
+            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#115E59]"
           >
             <ArrowLeft className="size-4" />
             Kembali ke Daftar Pesanan
@@ -593,7 +594,7 @@ export default function StaffProcessOrderPage() {
         <div className="space-y-5">
           <section className="rounded-2xl border border-line border-l-4 border-l-[#0f766e] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex flex-wrap items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e6f7f4] text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#DCE8DC] text-primary">
                 <MapPin className="size-5" />
               </span>
               <div className="min-w-0 flex-1">
@@ -718,7 +719,7 @@ export default function StaffProcessOrderPage() {
 
           <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex flex-wrap items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e6f7f4] text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#DCE8DC] text-primary">
                 <UtensilsCrossed className="size-5" />
               </span>
               <div className="min-w-0 flex-1">
@@ -726,7 +727,7 @@ export default function StaffProcessOrderPage() {
                   Rincian Item Menu ({order.items.length} Menu)
                 </h2>
               </div>
-              <span className="inline-flex items-center rounded-full bg-[#eef1fb] px-3 py-1.5 text-[10.5px] font-bold text-[#5b6bbf]">
+              <span className="inline-flex items-center rounded-full bg-[#F5F0E4] px-3 py-1.5 text-[10.5px] font-bold text-[#0B3B34]">
                 {order.itemCount} Item • {totalPortions} Porsi
               </span>
             </div>
@@ -804,7 +805,7 @@ export default function StaffProcessOrderPage() {
               </div>
             </div>
 
-            <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#eef1fb] px-3 py-2.5 text-[10.5px] leading-relaxed text-[#5b6bbf]">
+            <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#F5F0E4] px-3 py-2.5 text-[10.5px] leading-relaxed text-[#0B3B34]">
               <Lock className="mt-0.5 size-3.5 shrink-0" />
               Staf tidak dapat mengubah item atau total nominal pembayaran setelah pesanan
               tercatat.
@@ -813,7 +814,7 @@ export default function StaffProcessOrderPage() {
 
           <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex flex-wrap items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e6f7f4] text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#DCE8DC] text-primary">
                 <History className="size-5" />
               </span>
               <div className="min-w-0 flex-1">
@@ -910,7 +911,7 @@ export default function StaffProcessOrderPage() {
               type="button"
               onClick={handlePrimaryAction}
               disabled={!isActionable || readOnly || busy}
-              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0b4a45] px-4 text-[12.5px] font-bold text-white shadow-sm transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B3B34] px-4 text-[12.5px] font-bold text-white shadow-sm transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
             >
               {order.status === 'selesai' ? (
                 <CheckCircle2 className="size-4" />
@@ -957,17 +958,17 @@ export default function StaffProcessOrderPage() {
 
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => void downloadOrderReceipt(order, session.storeName, session.name)}
               className="mt-2.5 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-[11.5px] font-semibold text-ink transition hover:border-primary/30 hover:text-primary"
             >
               <Printer className="size-4" />
               Cetak Tiket Pesanan / Dapur
             </button>
 
-            <div className="mt-4 flex gap-3 rounded-xl bg-[#eef1fb] p-4">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#5b6bbf]" />
+            <div className="mt-4 flex gap-3 rounded-xl bg-[#F5F0E4] p-4">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#0B3B34]" />
               <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#5b6bbf]">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#0B3B34]">
                   Wewenang Kasir
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
@@ -1009,7 +1010,7 @@ export default function StaffProcessOrderPage() {
             type="button"
             disabled={readOnly || busy}
             onClick={handlePrimaryAction}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0b4a45] text-[12.5px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0B3B34] text-[12.5px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             {order.status === 'pending' ? (
               <Play className="size-4" />

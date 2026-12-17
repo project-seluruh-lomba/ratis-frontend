@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Bell,
   ClipboardList,
   LayoutGrid,
   LogOut,
@@ -13,7 +12,9 @@ import {
   X,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { BrandWordmark } from '../BrandLogo'
 import { staffApi } from '../../lib/api/services'
+import StaffNotificationPanel from './StaffNotificationPanel'
 import {
   clearStaffSession,
   getStaffSession,
@@ -25,7 +26,6 @@ const navigation = [
   { label: 'Dashboard Operasional', shortLabel: 'Dashboard', to: '/staff/dashboard', icon: LayoutGrid, end: true },
   { label: 'Pesanan', shortLabel: 'Pesanan', to: '/staff/pesanan', icon: ClipboardList },
   { label: 'Produk & Stok', shortLabel: 'Produk', to: '/staff/produk', icon: Package },
-  { label: 'Notifikasi', shortLabel: 'Notifikasi', to: '/staff/notifikasi', icon: Bell },
   { label: 'Profil Saya', shortLabel: 'Profil', to: '/staff/profil', icon: UserRound },
 ]
 
@@ -33,7 +33,6 @@ const pageTitles: Record<string, string> = {
   dashboard: 'Dashboard',
   pesanan: 'Pesanan',
   produk: 'Produk & Stok',
-  notifikasi: 'Notifikasi',
   profil: 'Profil Saya',
 }
 
@@ -75,13 +74,11 @@ function getInitials(name: string) {
 function SidebarContent({
   session,
   pendingCount,
-  unreadCount,
   onNavigate,
   drawer = false,
 }: {
   session: StaffSession
   pendingCount: number
-  unreadCount: number
   onNavigate?: () => void
   drawer?: boolean
 }) {
@@ -96,12 +93,9 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col">
       <div className={`flex h-[88px] shrink-0 items-center gap-3 px-6 ${drawer ? 'pr-14' : ''}`}>
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm">
-          <LayoutGrid className="size-5" />
-        </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="text-[22px] font-extrabold leading-none tracking-tight text-ink">Ratis</p>
+            <BrandWordmark className="h-8 w-auto shrink-0" />
             <span className="rounded-md border border-line px-1.5 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-slate-500">
               Portal Staf
             </span>
@@ -131,12 +125,7 @@ function SidebarContent({
 
       <nav className="mt-6 space-y-1 px-3">
         {navigation.map(({ label, to, icon: Icon, end }) => {
-          const badge =
-            to === '/staff/pesanan'
-              ? pendingCount
-              : to === '/staff/notifikasi'
-                ? unreadCount
-                : 0
+          const badge = to === '/staff/pesanan' ? pendingCount : 0
 
           return (
           <NavLink
@@ -148,7 +137,7 @@ function SidebarContent({
               `flex h-12 items-center gap-3 rounded-xl px-3.5 text-[13.5px] font-semibold transition ${
                 isActive
                   ? 'bg-primary text-white shadow-sm'
-                  : 'text-slate-700 hover:bg-slate-50 hover:text-ink'
+                  : 'text-slate-700 hover:bg-[#FAF7F1] hover:text-ink'
               }`
             }
           >
@@ -175,15 +164,15 @@ function SidebarContent({
       </nav>
 
       <div className="mt-auto space-y-3 px-4 pb-4 pt-6">
-        <div className="flex gap-2.5 rounded-xl bg-[#eef1fb] p-3.5">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#5b6bbf]" />
+        <div className="flex gap-2.5 rounded-xl bg-[#F5F0E4] p-3.5">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#0B3B34]" />
           <p className="text-[11.5px] leading-relaxed text-slate-600">
             <span className="font-semibold text-ink">Mode Operasional Kasir</span> — Akses
             finansial toko dibatasi.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 rounded-xl bg-[#f4f7fb] p-2.5">
+        <div className="flex items-center gap-2.5 rounded-xl bg-[#F5F0E4] p-2.5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">
             {getInitials(session.name)}
           </span>
@@ -273,12 +262,11 @@ export default function StaffLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f8fb]">
+    <div className="staff-theme min-h-screen bg-[#FAF7F1]">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[300px] border-r border-line bg-white lg:block">
         <SidebarContent
           session={session}
           pendingCount={pendingCount}
-          unreadCount={unreadCount}
         />
       </aside>
 
@@ -293,7 +281,6 @@ export default function StaffLayout() {
             <SidebarContent
               session={session}
               pendingCount={pendingCount}
-              unreadCount={unreadCount}
               drawer
               onNavigate={() => setDrawerOpen(false)}
             />
@@ -361,18 +348,7 @@ export default function StaffLayout() {
                 Muat Ulang Data
               </button>
 
-              <Link
-                to="/staff/notifikasi"
-                aria-label="Notifikasi"
-                className="relative flex size-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-              >
-                <Bell className="size-5" />
-                {unreadCount > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-              </Link>
+              <StaffNotificationPanel unreadCount={unreadCount} />
 
               <span aria-hidden className="mx-1 hidden h-7 w-px bg-line sm:block" />
 

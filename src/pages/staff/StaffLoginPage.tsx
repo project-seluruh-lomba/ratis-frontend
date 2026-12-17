@@ -13,11 +13,11 @@ import {
   Loader2,
   Lock,
   Mail,
-  Store,
   UserRound,
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { BrandIcon, BrandWordmark } from '../../components/BrandLogo'
 import { AuthError } from '../../lib/auth'
 import {
   getStaffSession,
@@ -135,10 +135,10 @@ export default function StaffLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white lg:flex-row">
+    <div className="staff-theme flex min-h-screen flex-col bg-[#FAF7F1] lg:flex-row">
       <aside className="relative hidden overflow-hidden px-12 py-10 text-white lg:flex lg:w-[45%] lg:flex-col lg:justify-between xl:px-14 xl:py-12">
         <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute inset-0 bg-gradient-to-br from-[#0d6f67] via-[#0d7a70] to-[#0a5d56]" />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#115E59] via-[#0B3B34] to-[#082C27]" />
           <div
             className="absolute inset-0 opacity-[0.14]"
             style={{
@@ -154,10 +154,8 @@ export default function StaffLoginPage() {
         </div>
 
         <div className="relative z-10 flex items-center gap-3">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/30">
-            <Store className="size-6" />
-          </div>
-          <span className="text-[26px] font-extrabold tracking-tight">Ratis</span>
+          <BrandIcon className="h-10 w-10" />
+          <span className="text-[26px] font-extrabold tracking-tight text-white">Lapaku</span>
           <span className="ml-1 rounded-full border border-white/30 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/85">
             Portal Staf
           </span>
@@ -200,10 +198,7 @@ export default function StaffLoginPage() {
       <section className="flex min-h-screen flex-1 flex-col">
         <header className="flex items-center justify-between gap-4 px-5 py-5 sm:px-8 lg:justify-end lg:px-10 lg:py-7">
           <div className="flex items-center gap-2.5 lg:hidden">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-white">
-              <Store className="size-4" />
-            </div>
-            <span className="text-lg font-extrabold tracking-tight text-ink">Ratis</span>
+            <BrandWordmark className="h-7 w-auto" />
             <span className="rounded-full border border-primary/20 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-primary">
               Portal Staf
             </span>
@@ -435,7 +430,7 @@ export default function StaffLoginPage() {
         </main>
 
         <footer className="flex flex-col gap-2 px-5 py-5 text-[11px] text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
-          <p>© 2026 Ratis Platform UMKM Indonesia</p>
+          <p>© 2026 Lapaku Platform UMKM Indonesia</p>
           <p className="flex items-center gap-1.5">
             <Clock3 className="size-3.5" />
             Zona Waktu: WIB

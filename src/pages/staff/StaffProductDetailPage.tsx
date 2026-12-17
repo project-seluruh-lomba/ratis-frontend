@@ -359,14 +359,14 @@ export default function StaffProductDetailPage() {
             <button
               type="button"
               onClick={refreshAll}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b4a45] px-4 text-[11.5px] font-semibold text-white transition hover:bg-[#093d39]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0B3B34] px-4 text-[11.5px] font-semibold text-white transition hover:bg-[#115E59]"
             >
               <RefreshCw className="size-4" />
               Coba Lagi
             </button>
             <Link
               to="/staff/produk"
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-4 text-[11.5px] font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-4 text-[11.5px] font-semibold text-slate-700 transition hover:bg-[#FAF7F1]"
             >
               <ArrowLeft className="size-4" />
               Kembali ke Katalog Produk
@@ -470,7 +470,7 @@ export default function StaffProductDetailPage() {
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:bg-slate-50"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:bg-[#FAF7F1]"
           >
             <Printer className="size-4 text-slate-500" />
             Cetak Kartu Stok / Label
@@ -478,7 +478,7 @@ export default function StaffProductDetailPage() {
           <button
             type="button"
             onClick={refreshAll}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:bg-slate-50"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-semibold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:bg-[#FAF7F1]"
           >
             <RefreshCw className={`size-4 text-slate-500 ${historyLoading ? 'animate-spin' : ''}`} />
             Muat Ulang Riwayat
@@ -487,7 +487,7 @@ export default function StaffProductDetailPage() {
             type="button"
             disabled={readOnly}
             onClick={openAdjust}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b4a45] px-3.5 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0B3B34] px-3.5 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             <SlidersHorizontal className="size-4" />
             Sesuaikan Stok Fisik
@@ -537,7 +537,7 @@ export default function StaffProductDetailPage() {
                     Barcode EAN-13:
                     <span className="font-bold tracking-wide text-ink">{barcode}</span>
                   </p>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#eef1fb] px-2 py-1 text-[9.5px] font-semibold text-[#4338ca]">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#F5F0E4] px-2 py-1 text-[9.5px] font-semibold text-[#4338ca]">
                     <Package className="size-3" />
                     {product.category}
                   </span>
@@ -660,7 +660,7 @@ export default function StaffProductDetailPage() {
             {historyLoading ? (
               <div className="space-y-2 px-5 pb-4">
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="h-14 animate-pulse rounded-xl bg-slate-50" />
+                  <div key={index} className="h-14 animate-pulse rounded-xl bg-[#FAF7F1]" />
                 ))}
               </div>
             ) : historyError ? (
@@ -671,7 +671,7 @@ export default function StaffProductDetailPage() {
                 <button
                   type="button"
                   onClick={() => void loadMovements(movementFilter, movementLimit)}
-                  className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                  className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:bg-[#FAF7F1]"
                 >
                   <RefreshCw className="size-3.5" />
                   Coba Lagi
@@ -856,7 +856,7 @@ export default function StaffProductDetailPage() {
               </span>
             </div>
 
-            <div className="mt-3 rounded-xl bg-[#f4f7fb] p-3.5">
+            <div className="mt-3 rounded-xl bg-[#F5F0E4] p-3.5">
               <p className="text-[8.5px] font-bold uppercase tracking-[0.08em] text-slate-400">
                 Total Fisik di Display
               </p>
@@ -889,7 +889,7 @@ export default function StaffProductDetailPage() {
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <div className="rounded-xl bg-[#f4f7fb] p-3">
+              <div className="rounded-xl bg-[#F5F0E4] p-3">
                 <p className="text-[9px] font-semibold text-slate-500">Terkunci di Antrean</p>
                 <p className="mt-1 text-[15px] font-extrabold leading-none text-ink">
                   {locked} <span className="text-[10px] font-semibold text-slate-500">{product.stockUnit}</span>
@@ -900,7 +900,7 @@ export default function StaffProductDetailPage() {
               </div>
               <div className="rounded-xl bg-[#ecfdf5] p-3">
                 <p className="text-[9px] font-semibold text-slate-500">Siap Jual Efektif</p>
-                <p className="mt-1 text-[15px] font-extrabold leading-none text-[#0b4a45]">
+                <p className="mt-1 text-[15px] font-extrabold leading-none text-[#0B3B34]">
                   {available}{' '}
                   <span className="text-[10px] font-semibold text-slate-500">{product.stockUnit}</span>
                 </p>
@@ -910,7 +910,7 @@ export default function StaffProductDetailPage() {
               </div>
             </div>
 
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#eef1fb] p-3">
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#F5F0E4] p-3">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold text-ink">Ambang Peringatan Restock</p>
                 <p className="mt-0.5 text-[9px] leading-relaxed text-slate-500">
@@ -931,7 +931,7 @@ export default function StaffProductDetailPage() {
             </h2>
 
             <div className="mt-3 space-y-2">
-              <div className="rounded-xl bg-[#f4f7fb] p-3">
+              <div className="rounded-xl bg-[#F5F0E4] p-3">
                 <p className="text-[8.5px] font-bold uppercase tracking-[0.08em] text-slate-400">
                   Stasiun Penyimpanan
                 </p>
@@ -946,7 +946,7 @@ export default function StaffProductDetailPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#f4f7fb] p-3">
+              <div className="rounded-xl bg-[#F5F0E4] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[8.5px] font-bold uppercase tracking-[0.08em] text-slate-400">
                     Temperatur Standar
@@ -963,7 +963,7 @@ export default function StaffProductDetailPage() {
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#f4f7fb] p-3">
+              <div className="rounded-xl bg-[#F5F0E4] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[8.5px] font-bold uppercase tracking-[0.08em] text-slate-400">

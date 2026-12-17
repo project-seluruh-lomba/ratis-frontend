@@ -285,7 +285,7 @@ export default function StaffDashboardPage() {
           <button
             type="button"
             onClick={() => void loadDashboard()}
-            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#093d39]"
+            className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12.5px] font-semibold text-white transition hover:bg-[#115E59]"
           >
             <RefreshCw className="size-4" />
             Coba Lagi
@@ -337,7 +337,7 @@ export default function StaffDashboardPage() {
           </button>
           <Link
             to="/staff/pesanan"
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12.5px] font-semibold text-white shadow-sm transition hover:bg-[#093d39]"
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12.5px] font-semibold text-white shadow-sm transition hover:bg-[#115E59]"
           >
             <ClipboardList className="size-4" />
             Antrean Kasir
@@ -379,7 +379,7 @@ export default function StaffDashboardPage() {
           </div>
           <Link
             to="/staff/pesanan?status=pending"
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0b4a45] px-5 text-[12.5px] font-semibold text-white shadow-sm transition hover:bg-[#093d39]"
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0B3B34] px-5 text-[12.5px] font-semibold text-white shadow-sm transition hover:bg-[#115E59]"
           >
             Lihat {pendingCount} Pesanan Menunggu
             <ArrowRight className="size-4" />
@@ -485,7 +485,7 @@ export default function StaffDashboardPage() {
 
             <div className="mt-5 space-y-4">
               {recentOrders.length === 0 && (
-                <div className="rounded-xl border border-dashed border-line bg-slate-50 p-6 text-center">
+                <div className="rounded-xl border border-dashed border-line bg-[#FAF7F1] p-6 text-center">
                   <CheckCircle2 className="mx-auto size-7 text-emerald-500" />
                   <p className="mt-2 text-sm font-bold text-ink">
                     Tidak ada pesanan yang perlu ditindak
@@ -510,7 +510,7 @@ export default function StaffDashboardPage() {
                         {order.code}
                       </p>
                       {order.isNew && (
-                        <span className="rounded bg-[#ccfbf1] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
+                        <span className="rounded bg-[#DCE8DC] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
                           Baru
                         </span>
                       )}
@@ -561,7 +561,7 @@ export default function StaffDashboardPage() {
                         {order.status === 'pending' ? (
                           <Link
                             to={`/staff/pesanan/${order.id}/proses`}
-                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0b4a45] px-3.5 text-[11.5px] font-bold text-white transition hover:bg-[#093d39]"
+                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0B3B34] px-3.5 text-[11.5px] font-bold text-white transition hover:bg-[#115E59]"
                           >
                             <Play className="size-3.5" />
                             Proses Pesanan
@@ -571,7 +571,7 @@ export default function StaffDashboardPage() {
                             type="button"
                             disabled={readOnly || busy}
                             onClick={() => void completeOrder(order)}
-                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0b4a45] px-3.5 text-[11.5px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+                            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0B3B34] px-3.5 text-[11.5px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                           >
                             <Check className="size-4" />
                             {busy ? 'Menyimpan...' : 'Selesaikan Pesanan'}
@@ -590,7 +590,7 @@ export default function StaffDashboardPage() {
               })}
             </div>
 
-            <div className="mt-4 flex gap-2.5 rounded-xl bg-[#eafaf3] p-3.5 text-[11px] leading-relaxed text-slate-600">
+            <div className="mt-4 flex gap-2.5 rounded-xl bg-[#FBF3E4] p-3.5 text-[11px] leading-relaxed text-slate-600">
               <Info className="mt-0.5 size-4 shrink-0 text-emerald-600" />
               <p>
                 <span className="font-bold text-ink">Tips Staf:</span> Gunakan tombol pintas di
@@ -671,7 +671,7 @@ export default function StaffDashboardPage() {
 
             <div className="mt-4 space-y-3">
               {lowStockItems.length === 0 && (
-                <div className="rounded-xl border border-dashed border-line bg-slate-50 p-5 text-center">
+                <div className="rounded-xl border border-dashed border-line bg-[#FAF7F1] p-5 text-center">
                   <CheckCircle2 className="mx-auto size-6 text-emerald-500" />
                   <p className="mt-2 text-[12px] font-bold text-ink">Semua stok aman</p>
                   <p className="mt-1 text-[10.5px] text-slate-500">

@@ -321,7 +321,7 @@ function SkeletonRows() {
       {Array.from({ length: 5 }).map((_, index) => (
         <div
           key={index}
-          className="h-[108px] animate-pulse rounded-xl border border-line bg-slate-50"
+          className="h-[108px] animate-pulse rounded-xl border border-line bg-[#FAF7F1]"
         />
       ))}
     </div>
@@ -800,7 +800,7 @@ export default function StaffOrderListPage() {
             type="button"
             onClick={openCashierQueue}
             title="Tampilkan pesanan yang menunggu diproses"
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b4a45] px-4 text-[12px] font-semibold text-white shadow-sm transition hover:bg-[#093d39]"
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B3B34] px-4 text-[12px] font-semibold text-white shadow-sm transition hover:bg-[#115E59]"
           >
             <ShoppingCart className="size-4" />
             Antrean Kasir (POS Mode)
@@ -822,8 +822,8 @@ export default function StaffOrderListPage() {
                 aria-pressed={active}
                 className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-[11.5px] font-semibold transition ${
                   active
-                    ? 'bg-[#eef1fb] text-ink shadow-[inset_0_0_0_1px_rgba(15,23,42,0.04)]'
-                    : 'text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[#F5F0E4] text-ink shadow-[inset_0_0_0_1px_rgba(15,23,42,0.04)]'
+                    : 'text-slate-600 hover:bg-[#FAF7F1]'
                 }`}
               >
                 <Icon className={`size-4 ${iconClassName}`} />
@@ -925,7 +925,7 @@ export default function StaffOrderListPage() {
             <button
               type="button"
               onClick={() => void loadOrders()}
-              className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b4a45] px-4 text-[12px] font-semibold text-white hover:bg-[#093d39]"
+              className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-[#0B3B34] px-4 text-[12px] font-semibold text-white hover:bg-[#115E59]"
             >
               <RefreshCw className="size-4" />
               Coba Lagi
@@ -963,7 +963,7 @@ export default function StaffOrderListPage() {
                   <col className="w-[182px]" />
                 </colgroup>
                 <thead>
-                  <tr className="bg-[#eef1fb] text-left">
+                  <tr className="bg-[#F5F0E4] text-left">
                     <th
                       className={`px-4 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-slate-500 ${
                         readOnly ? '' : 'rounded-tl-2xl'
@@ -1010,7 +1010,7 @@ export default function StaffOrderListPage() {
                               {order.code}
                             </Link>
                             {order.isNew && (
-                              <span className="rounded bg-[#ccfbf1] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
+                              <span className="rounded bg-[#DCE8DC] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
                                 Baru
                               </span>
                             )}
@@ -1070,7 +1070,7 @@ export default function StaffOrderListPage() {
                               {order.status === 'pending' && (
                                 <Link
                                   to={`/staff/pesanan/${order.id}/proses`}
-                                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0b4a45] px-2.5 text-center text-[10.5px] font-bold leading-tight text-white transition hover:bg-[#093d39]"
+                                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B3B34] px-2.5 text-center text-[10.5px] font-bold leading-tight text-white transition hover:bg-[#115E59]"
                                 >
                                   <CheckCircle2 className="size-3.5 shrink-0" />
                                   Proses Pesanan
@@ -1081,7 +1081,7 @@ export default function StaffOrderListPage() {
                                   type="button"
                                   disabled={readOnly || busy}
                                   onClick={() => void completeOrder(order)}
-                                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0b4a45] px-2.5 text-center text-[10.5px] font-bold leading-tight text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+                                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B3B34] px-2.5 text-center text-[10.5px] font-bold leading-tight text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                                 >
                                   <Check className="size-3.5 shrink-0" />
                                   {busy ? 'Menyimpan...' : 'Selesaikan Pesanan'}
@@ -1144,7 +1144,7 @@ export default function StaffOrderListPage() {
                             {order.code}
                           </Link>
                           {order.isNew && (
-                            <span className="rounded bg-[#ccfbf1] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
+                            <span className="rounded bg-[#DCE8DC] px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide text-primary">
                               Baru
                             </span>
                           )}
@@ -1198,7 +1198,7 @@ export default function StaffOrderListPage() {
                       {order.status === 'pending' && (
                         <Link
                           to={`/staff/pesanan/${order.id}/proses`}
-                          className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0b4a45] px-3 text-[11px] font-bold text-white transition hover:bg-[#093d39]"
+                          className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0B3B34] px-3 text-[11px] font-bold text-white transition hover:bg-[#115E59]"
                         >
                           <CheckCircle2 className="size-3.5" />
                           Proses Pesanan
@@ -1209,7 +1209,7 @@ export default function StaffOrderListPage() {
                           type="button"
                           disabled={readOnly || busy}
                           onClick={() => void completeOrder(order)}
-                          className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0b4a45] px-3 text-[11px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+                          className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0B3B34] px-3 text-[11px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                         >
                           <Check className="size-3.5" />
                           {busy ? 'Menyimpan...' : 'Selesaikan Pesanan'}
@@ -1291,7 +1291,7 @@ export default function StaffOrderListPage() {
         </div>
       </section>
 
-      <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#dfe5f5] bg-[#eef1fb] p-4 sm:flex-row sm:items-start sm:justify-between">
+      <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#dfe5f5] bg-[#F5F0E4] p-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-[#4f46e5]">
             <ShieldCheck className="size-4" />
@@ -1334,7 +1334,7 @@ export default function StaffOrderListPage() {
                 setRowMenu(null)
                 navigate(`/staff/pesanan/${targetId}`)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-slate-700 transition hover:bg-[#FAF7F1]"
             >
               <Eye className="size-4 text-slate-400" />
               Lihat Detail

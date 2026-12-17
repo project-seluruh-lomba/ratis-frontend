@@ -1,4 +1,4 @@
-﻿import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import AdminActivityLogPage from './pages/admin/AdminActivityLogPage'
 import AdminLayout from './components/admin/AdminLayout'
 import AdminCategoryPage from './pages/admin/AdminCategoryPage'
@@ -35,7 +35,6 @@ import OwnerLayout from './components/owner/OwnerLayout'
 import StaffLayout from './components/staff/StaffLayout'
 import StaffLoginPage from './pages/staff/StaffLoginPage'
 import StaffDashboardPage from './pages/staff/StaffDashboardPage'
-import StaffNotificationsPage from './pages/staff/StaffNotificationsPage'
 import StaffOrderListPage from './pages/staff/StaffOrderListPage'
 import StaffOrderDetailPage from './pages/staff/StaffOrderDetailPage'
 import StaffProcessOrderPage from './pages/staff/StaffProcessOrderPage'
@@ -88,7 +87,7 @@ export default function App() {
         <Route path="/staff/pesanan/:id/proses" element={<StaffProcessOrderPage />} />
         <Route path="/staff/produk" element={<StaffProductsPage />} />
         <Route path="/staff/produk/:id" element={<StaffProductDetailPage />} />
-        <Route path="/staff/notifikasi" element={<StaffNotificationsPage />} />
+        <Route path="/staff/notifikasi" element={<Navigate to="/staff/dashboard" replace />} />
         <Route path="/staff/profil" element={<StaffProfilePage />} />
       </Route>
       <Route element={<OwnerLayout />}>

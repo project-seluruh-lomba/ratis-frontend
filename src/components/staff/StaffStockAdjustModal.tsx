@@ -59,7 +59,7 @@ function Stepper({
         disabled={disabled || numeric <= 1}
         onClick={() => onChange(String(Math.max(1, numeric - 1)))}
         aria-label="Kurangi jumlah unit"
-        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#eef1fb] text-slate-600 transition hover:bg-[#e2e8f0] disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F5F0E4] text-slate-600 transition hover:bg-[#e2e8f0] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Minus className="size-3.5" />
       </button>
@@ -79,7 +79,7 @@ function Stepper({
         disabled={disabled}
         onClick={() => onChange(String(numeric + 1))}
         aria-label="Tambah jumlah unit"
-        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#0b4a45] text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#0B3B34] text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="size-3.5" />
       </button>
@@ -225,7 +225,7 @@ export default function StaffStockAdjustModal({
         </div>
 
         <div className="space-y-4 px-5 pb-4">
-          <div className="flex items-center gap-2.5 rounded-xl bg-[#f4f7fb] p-3">
+          <div className="flex items-center gap-2.5 rounded-xl bg-[#F5F0E4] p-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
               <Package className="size-4" />
             </span>
@@ -278,7 +278,7 @@ export default function StaffStockAdjustModal({
             <div
               role="group"
               aria-label="Tipe penyesuaian inventaris"
-              className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[#eef1fb] p-1"
+              className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[#F5F0E4] p-1"
             >
               <button
                 type="button"
@@ -519,7 +519,7 @@ export default function StaffStockAdjustModal({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="inline-flex h-10 items-center rounded-xl border border-line bg-white px-4 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex h-10 items-center rounded-xl border border-line bg-white px-4 text-[11px] font-semibold text-slate-600 transition hover:bg-[#FAF7F1] disabled:opacity-60"
           >
             Batal / Tutup
           </button>
@@ -527,7 +527,7 @@ export default function StaffStockAdjustModal({
             type="button"
             onClick={() => void handleSubmit()}
             disabled={!valid}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0b4a45] px-4 text-[11px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0B3B34] px-4 text-[11px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             {saving ? (
               <span className="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />

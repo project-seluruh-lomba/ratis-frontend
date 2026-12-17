@@ -137,7 +137,7 @@ export default function StaffCancelOrderModal({
             </button>
           </div>
 
-          <div className="mt-4 rounded-xl bg-[#eef1fb] p-3.5">
+          <div className="mt-4 rounded-xl bg-[#F5F0E4] p-3.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
               <User className="size-4 shrink-0 text-slate-500" />
               <p className="text-[11.5px] font-bold text-ink">{order.customer}</p>
@@ -280,7 +280,7 @@ export default function StaffCancelOrderModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-11 rounded-xl border border-line bg-white px-5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
+            className="h-11 rounded-xl border border-line bg-white px-5 text-[11px] font-semibold text-slate-600 transition hover:bg-[#FAF7F1]"
           >
             Kembali / Tutup
           </button>

@@ -361,7 +361,7 @@ function ProductActions({
         type="button"
         disabled={readOnly}
         onClick={() => onAdjust(product)}
-        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0b4a45] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 ${
+        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0B3B34] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 ${
           compact ? 'h-10 flex-1 text-[11px]' : 'h-8 px-3 text-[10px]'
         }`}
       >
@@ -615,7 +615,7 @@ export default function StaffProductsPage() {
       )}
 
       <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:flex-row lg:items-center">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#eef1fb] text-[#4f46e5]">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F5F0E4] text-[#4f46e5]">
           <ShoppingBag className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
@@ -666,7 +666,7 @@ export default function StaffProductsPage() {
           hint="Item Siap Jual"
           description="Katalog aktif toko"
           icon={<Package className="size-4" />}
-          iconClassName="bg-[#eef1fb] text-[#4f46e5]"
+          iconClassName="bg-[#F5F0E4] text-[#4f46e5]"
         />
         <StatCard
           label="Stok Kritis / Menipis"
@@ -821,7 +821,7 @@ export default function StaffProductsPage() {
         {loading ? (
           <div className="space-y-3 p-4">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className="h-16 animate-pulse rounded-xl bg-slate-50" />
+              <div key={index} className="h-16 animate-pulse rounded-xl bg-[#FAF7F1]" />
             ))}
           </div>
         ) : error ? (
@@ -832,7 +832,7 @@ export default function StaffProductsPage() {
             <button
               type="button"
               onClick={() => void loadProducts()}
-              className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b4a45] px-4 text-[12px] font-semibold text-white hover:bg-[#093d39]"
+              className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-[#0B3B34] px-4 text-[12px] font-semibold text-white hover:bg-[#115E59]"
             >
               <RefreshCw className="size-4" />
               Coba Lagi
@@ -889,7 +889,7 @@ export default function StaffProductsPage() {
                     </div>
 
                     <div>
-                      <span className="inline-flex rounded-md bg-[#eef1fb] px-2 py-1 text-[9.5px] font-semibold text-slate-600">
+                      <span className="inline-flex rounded-md bg-[#F5F0E4] px-2 py-1 text-[9.5px] font-semibold text-slate-600">
                         {product.category}
                       </span>
                     </div>
@@ -1066,7 +1066,7 @@ export default function StaffProductsPage() {
                       aria-current={item === safePage ? 'page' : undefined}
                       className={`flex size-8 items-center justify-center rounded-lg text-[10.5px] font-bold transition ${
                         item === safePage
-                          ? 'bg-[#0b4a45] text-white'
+                          ? 'bg-[#0B3B34] text-white'
                           : 'border border-line bg-white text-slate-600 hover:border-primary/30 hover:text-primary'
                       }`}
                     >
@@ -1207,7 +1207,7 @@ export default function StaffProductsPage() {
                   type="button"
                   disabled={readOnly}
                   onClick={() => openAdjust(selected)}
-                  className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0b4a45] px-3 text-[11px] font-bold text-white transition hover:bg-[#093d39] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+                  className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0B3B34] px-3 text-[11px] font-bold text-white transition hover:bg-[#115E59] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
                 >
                   <SlidersHorizontal className="size-3.5" />
                   Sesuaikan Stok
@@ -1244,7 +1244,7 @@ export default function StaffProductsPage() {
                 {historyLoading ? (
                   <div className="space-y-2 p-3">
                     {Array.from({ length: 3 }).map((_, index) => (
-                      <div key={index} className="h-12 animate-pulse rounded-lg bg-slate-50" />
+                      <div key={index} className="h-12 animate-pulse rounded-lg bg-[#FAF7F1]" />
                     ))}
                   </div>
                 ) : historyError ? (

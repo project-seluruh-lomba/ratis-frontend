@@ -65,3 +65,14 @@
 body {
   @apply bg-slate-50 font-sans text-slate-900 antialiased;
 }
+
+/* Tema Portal Staf/Kasir mengikuti palet halaman pelanggan:
+   latar krem, tombol utama hijau tua, aksen hangat. */
+.staff-theme {
+  --color-primary: #0b3b34;
+  --color-primary-hover: #115e59;
+  --color-primary-soft: #dce8dc;
+  --color-ink: #17231f;
+  --color-muted: #68766e;
+  --color-line: #e6dccb;
+}
